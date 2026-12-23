@@ -75,13 +75,10 @@ pub fn apply_hosts(hosts: &[String]) -> Result<bool, String> {
     let staged = crate::config::tmp_dir().join("hosts.devora");
     std::fs::create_dir_all(crate::config::tmp_dir()).map_err(|e| e.to_string())?;
     std::fs::write(&staged, &next).map_err(|e| e.to_string())?;
-    let inner = format!(
-        "Copy-Item -LiteralPath '{}' -Destination '{}' -Force",
-        staged.display(), path.display()
-    );
+    // The elevated child gets its script as -EncodedCommand: no nested quoting to get wrong.
     let outer = format!(
-        "Start-Process powershell -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile','-Command',\"{}\"",
-        inner.replace('\'', "''").replace('"', "`\"")
+        "Start-Process powershell -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile','-EncodedCommand','{}'",
+        encode_ps(&copy_script(&staged, &path))
     );
     let status = crate::proc::command("powershell")
         .args(["-NoProfile", "-Command", &outer])
@@ -93,6 +90,26 @@ pub fn apply_hosts(hosts: &[String]) -> Result<bool, String> {
     } else {
         Err("No se pudo actualizar el archivo hosts (permiso de administrador denegado).".into())
     }
+}
+
+fn ps_quote(p: &Path) -> String { format!("'{}'", p.to_string_lossy().replace('\'', "''")) }
+
+fn copy_script(src: &Path, dst: &Path) -> String {
+    format!("Copy-Item -LiteralPath {} -Destination {} -Force", ps_quote(src), ps_quote(dst))
+}
+
+/// Base64 of UTF-16LE, the format powershell -EncodedCommand expects.
+fn encode_ps(script: &str) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let bytes: Vec<u8> = script.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+    let mut out = String::new();
+    for c in bytes.chunks(3) {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        for i in 0..4 {
+            if i <= c.len() { out.push(T[(n >> (18 - 6 * i) & 63) as usize] as char) } else { out.push('=') }
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -129,6 +146,21 @@ mod tests {
         assert!(!dir.join("auto.old.test.conf").exists());
         assert!(dir.join("custom.conf").exists());
         assert!(!write_vhosts(&dir, &[project("a.test", r"C:\a")], 80).unwrap());
+    }
+
+    #[test]
+    fn elevated_copy_script_runs_with_spaces_and_quotes_in_paths() {
+        let dir = std::env::temp_dir().join(format!("devora hosts O'Brien {}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (src, dst) = (dir.join("staged file"), dir.join("hosts"));
+        std::fs::write(&src, "127.0.0.1 a.test # devora\r\n").unwrap();
+        let ok = crate::proc::command("powershell")
+            .args(["-NoProfile", "-EncodedCommand", &encode_ps(&copy_script(&src, &dst))])
+            .status().unwrap().success();
+        assert!(ok);
+        assert_eq!(std::fs::read_to_string(&dst).unwrap(), "127.0.0.1 a.test # devora\r\n");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
