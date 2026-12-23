@@ -239,14 +239,31 @@ fn open_terminal(state: State<AppState>, path: Option<PathBuf>) -> Res<()> {
     Ok(())
 }
 
+fn log_file(name: &str) -> Res<&'static str> {
+    match name {
+        "apache" => Ok("apache_error.log"),
+        "access" => Ok("apache_access.log"),
+        "mysql" => Ok("mysql_error.log"),
+        _ => Err("Log desconocido".into()),
+    }
+}
+
+/// Truncates in place: Apache keeps its log open on Windows, so delete/recreate would fail.
+fn truncate_log(path: &std::path::Path) -> Res<()> {
+    if !path.exists() { return Ok(()); }
+    std::fs::OpenOptions::new().write(true).open(path)
+        .and_then(|f| f.set_len(0))
+        .map_err(|e| format!("No se pudo limpiar el registro: {e}"))
+}
+
+#[tauri::command]
+fn clear_log(name: String) -> Res<()> {
+    truncate_log(&config::logs_dir().join(log_file(&name)?))
+}
+
 #[tauri::command]
 fn read_log(name: String) -> Res<String> {
-    let file = match name.as_str() {
-        "apache" => "apache_error.log",
-        "access" => "apache_access.log",
-        "mysql" => "mysql_error.log",
-        _ => return Err("Log desconocido".into()),
-    };
+    let file = log_file(&name)?;
     let s = std::fs::read_to_string(config::logs_dir().join(file)).unwrap_or_default();
     let lines: Vec<&str> = s.lines().collect();
     Ok(lines[lines.len().saturating_sub(300)..].join("\n"))
@@ -327,7 +344,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_settings, save_settings, get_status, list_projects, sync_sites, start_service, stop_service,
             installed_versions, available_versions, install_package, set_version, create_database,
-            list_databases, open_terminal, read_log, create_project
+            list_databases, open_terminal, read_log, clear_log, create_project
         ])
         .build(tauri::generate_context!())
         .expect("error while building Devora")
@@ -340,4 +357,21 @@ pub fn run() {
                 sv.stop_mysql(&s);
             }
         });
+}
+
+#[cfg(test)]
+mod log_tests {
+    use super::*;
+
+    #[test]
+    fn truncate_log_empties_file_in_place() {
+        let dir = std::env::temp_dir().join(format!("devora-clearlog-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("apache_error.log");
+        std::fs::write(&f, "linea 1\nlinea 2\n").unwrap();
+        truncate_log(&f).unwrap();
+        assert_eq!(std::fs::metadata(&f).unwrap().len(), 0);
+        truncate_log(&dir.join("no-existe.log")).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

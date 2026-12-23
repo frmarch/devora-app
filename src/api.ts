@@ -29,6 +29,7 @@ export const api = {
   databases: () => invoke<string[]>("list_databases"),
   terminal: (path?: string) => invoke<void>("open_terminal", { path: path ?? null }),
   log: (name: string) => invoke<string>("read_log", { name }),
+  clearLog: (name: string) => invoke<void>("clear_log", { name }),
   createProject: (name: string, template: string) => invoke<void>("create_project", { name, template }),
 };
 

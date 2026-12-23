@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { parseLogLine } from "./logs";
 import { openUrl, openPath } from "@tauri-apps/plugin-opener";
 import sprite from "./brand/sprite.svg?raw";
 import logoOscuro from "./brand/logo/devora-horizontal-oscuro.svg";
@@ -251,7 +252,7 @@ function ProjectCard({ p, status, run, busy }: { p: Project; status: Status | nu
       <p className="muted small">Sirve desde <code>{docrootRel}</code></p>
       <div className="row">
         <button className="dv-boton dv-boton--secundario sm" disabled={!status?.apache} onClick={() => openUrl(p.url)}><Icon n="navegador" />Abrir</button>
-        <button className="dv-boton dv-boton--secundario dv-boton--icono sm" aria-label="Abrir carpeta" title="Abrir carpeta" onClick={() => openPath(p.path)}><Icon n="abrir" /></button>
+        <button className="dv-boton dv-boton--secundario sm" title="Abrir en el explorador" onClick={() => openPath(p.path)}><Icon n="abrir" />Carpeta</button>
         <button className="dv-boton dv-boton--secundario dv-boton--icono sm" aria-label="Abrir terminal" title="Abrir terminal" onClick={() => api.terminal(p.path)}><Icon n="terminal" /></button>
         <button className="dv-boton dv-boton--secundario sm" disabled={!status?.mysql || busy === `db-${p.name}`}
           onClick={() => run(`db-${p.name}`, async () => api.createDatabase(p.name), `Base de datos creada para ${p.name}`)}>
@@ -270,7 +271,8 @@ function Projects({ projects, settings, status, run, busy, toast }: {
   const list = projects.filter((p) => (p.name + p.host + p.kind).toLowerCase().includes(q.toLowerCase()));
   return (
     <>
-      <Header title="Proyectos" sub={`Cada carpeta de ${settings.www_dir} es un sitio. Bedrock sirve /web y Laravel /public automáticamente.`}>
+      <Header title="Proyectos">
+        <button className="dv-boton dv-boton--secundario" onClick={() => openPath(settings.www_dir)}><Icon n="abrir" />Abrir carpeta</button>
         <button className="dv-boton dv-boton--secundario" disabled={busy === "sync"} onClick={() => run("sync", api.sync, "Sitios sincronizados")}>
           {busy === "sync" ? <Cargando /> : <Icon n="actualizar" />}Recargar
         </button>
@@ -393,8 +395,8 @@ function DownloadChip({ p, prog, onClick, done }: { p: Package; prog?: { receive
     return (
       <div className="version current">
         <span className="dv-estado dv-estado--activo"><Icon n="listo" size={16} />{label} instalado</span>
-        <button className="dv-boton dv-boton--fantasma" onClick={onClick} title="Descargar la última versión">
-          <Icon n="actualizar" size={16} />Actualizar
+        <button className="dv-boton dv-boton--fantasma dv-boton--icono sm" onClick={onClick} title="Descargar la última versión" aria-label="Descargar la última versión">
+          <Icon n="actualizar" size={16} />
         </button>
       </div>
     );
@@ -444,12 +446,18 @@ function Databases({ status, run, busy }: { status: Status; run: Run; busy: stri
 function Logs() {
   const [name, setName] = useState("apache");
   const [text, setText] = useState("");
+  const load = useCallback(() => api.log(name).then(setText).catch(() => setText("")), [name]);
   useEffect(() => {
-    const load = () => api.log(name).then(setText).catch(() => setText(""));
     load();
     const t = setInterval(load, 3000);
     return () => clearInterval(t);
-  }, [name]);
+  }, [load]);
+  const clear = async () => {
+    if (!window.confirm("¿Limpiar este registro? Se borrará todo su contenido.")) return;
+    try { await api.clearLog(name); } catch (e) { window.alert(String(e)); }
+    load();
+  };
+  const lines = text ? text.split("\n").map(parseLogLine) : [];
   return (
     <>
       <Header title="Registros">
@@ -458,8 +466,13 @@ function Logs() {
             <button key={k} className={name === k ? "tab active" : "tab"} onClick={() => setName(k)}>{l}</button>
           ))}
         </div>
+        <button className="dv-boton dv-boton--secundario" disabled={!text} onClick={clear}><Icon n="eliminar" />Limpiar</button>
       </Header>
-      <pre className="log dv-codigo">{text || "Sin registros todavía."}</pre>
+      <div className="log dv-codigo">
+        {lines.length === 0 ? "Sin registros todavía." : lines.map((l, i) => (
+          <div key={i} className="log-line"><span className="log-date">{l.date}</span><span className="log-rest">{l.rest}</span></div>
+        ))}
+      </div>
     </>
   );
 }
@@ -485,7 +498,8 @@ function SettingsPage({ settings, run }: { settings: Settings; run: Run }) {
         </div>
         <label>Carpeta de proyectos
           <div className="row"><input className="dv-entrada" value={s.www_dir} onChange={(e) => setS({ ...s, www_dir: e.target.value })} />
-            <button className="dv-boton dv-boton--secundario dv-boton--icono" aria-label="Elegir carpeta" onClick={pick}><Icon n="abrir" /></button></div>
+            <button className="dv-boton dv-boton--secundario" onClick={pick}>Elegir…</button>
+            <button className="dv-boton dv-boton--secundario dv-boton--icono" type="button" aria-label="Abrir en el explorador" title="Abrir en el explorador" onClick={() => openPath(s.www_dir)}><Icon n="abrir" /></button></div>
         </label>
         <label>Dominio local
           <div className="row tld"><span>carpeta.</span><input className="dv-entrada" value={s.tld} onChange={(e) => setS({ ...s, tld: e.target.value })} /></div>

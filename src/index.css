@@ -70,6 +70,9 @@ code { font-family: var(--dv-fuente-codigo); background: var(--dv-fondo-hundido)
 .db-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--dv-esp-3); }
 .db { display: flex; gap: var(--dv-esp-3); align-items: center; padding: var(--dv-esp-3) var(--dv-esp-4); }
 
+.log-line { display: flex; gap: var(--dv-esp-3); }
+.log-date { flex: none; width: 19ch; color: var(--dv-texto-3, var(--dv-texto-2)); opacity: .7; font-variant-numeric: tabular-nums; }
+.log-rest { white-space: pre-wrap; word-break: break-word; min-width: 0; }
 .tabs { display: flex; gap: 4px; }
 .tab { height: 36px; padding: 0 14px; border-radius: var(--dv-radio-m); color: var(--dv-texto-2); font-weight: 500; }
 .tab:hover { background: var(--dv-superficie-hover); }
