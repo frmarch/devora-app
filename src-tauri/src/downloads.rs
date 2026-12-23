@@ -6,7 +6,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Emitter};
 
-const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppLocal/0.1";
+const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Devora/0.1";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Package {
@@ -196,7 +196,7 @@ mod tests {
 
     #[test]
     fn content_root_unwraps_single_folder_and_apache24() {
-        let base = std::env::temp_dir().join(format!("applocal-cr-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("devora-cr-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(base.join("one/mysql-8.4.6-winx64/bin")).unwrap();
         assert!(content_root(&base.join("one")).ends_with("mysql-8.4.6-winx64"));

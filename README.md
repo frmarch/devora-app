@@ -1,4 +1,4 @@
-# AppLocal
+# Devora
 
 Open-source local PHP development environment for Windows, inspired by Laragon, with a modern UI.
 Built with [Tauri 2](https://tauri.app) (Rust core) and React.
@@ -27,20 +27,21 @@ Built with [Tauri 2](https://tauri.app) (Rust core) and React.
 
 ## How it works
 
-Everything lives under `C:\AppLocal` (override with the `APPLOCAL_HOME` environment variable):
+Your projects live in `%USERPROFILE%\Devora\sites` by default (changeable in *Configuración*).
+Internal data lives in `%LOCALAPPDATA%\Devora` (override with the `DEVORA_HOME` environment variable):
 
 ```
-C:\AppLocal
+%LOCALAPPDATA%\Devora
 ├─ bin\php\php-8.4.x\  bin\apache\apache-2.4.x\  bin\mysql\mysql-8.4.x\  bin\phpmyadmin\  bin\composer\
 ├─ etc\apache\httpd.conf               generated on every Apache start
 ├─ etc\apache\sites-enabled\auto.<host>.conf   one vhost per project
 ├─ etc\mysql\my.ini
 ├─ data\mysql-8.4\                     MySQL data
-├─ logs\  tmp\  www\  config.json
+├─ logs\  tmp\  config.json
 ```
 
 Hosts entries are written to `C:\Windows\System32\drivers\etc\hosts` as
-`127.0.0.1  <host>  # applocal`. Lines without that marker (including Laragon's) are never touched.
+`127.0.0.1  <host>  # devora`. Lines without that marker (including Laragon's) are never touched.
 Writing the hosts file needs administrator rights, so Windows shows a UAC prompt when the list of sites changes.
 
 ## Requirements

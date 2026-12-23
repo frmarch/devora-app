@@ -38,10 +38,10 @@ fn write(p: &Path, body: &str) {
 #[test]
 #[ignore]
 fn full_stack_real_binaries() {
-    let home = std::env::temp_dir().join(format!("applocal-e2e-{}", std::process::id()));
+    let home = std::env::temp_dir().join(format!("devora-e2e-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&home);
-    std::env::set_var("APPLOCAL_HOME", &home);
-    println!("APPLOCAL_HOME={}", home.display());
+    std::env::set_var("DEVORA_HOME", &home);
+    println!("DEVORA_HOME={}", home.display());
 
     let mut s = config::Settings { http_port: 8080, mysql_port: 3307, manage_hosts: false, ..Default::default() };
     config::ensure_layout(&s).unwrap();

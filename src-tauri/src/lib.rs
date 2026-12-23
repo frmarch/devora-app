@@ -207,7 +207,7 @@ fn open_terminal(state: State<AppState>, path: Option<PathBuf>) -> Res<()> {
     let s = state.settings.lock().unwrap().clone();
     let cwd = path.unwrap_or(s.www_dir.clone());
     std::process::Command::new("cmd")
-        .args(["/C", "start", "AppLocal", "cmd", "/K", "echo AppLocal terminal: php, mysql y composer disponibles"])
+        .args(["/C", "start", "Devora", "cmd", "/K", "echo Devora terminal: php, mysql y composer disponibles"])
         .current_dir(cwd).env("PATH", tool_path(&s)).spawn().map_err(|e| e.to_string())?;
     Ok(())
 }
@@ -286,7 +286,7 @@ pub fn run() {
             list_databases, open_terminal, read_log, create_project
         ])
         .build(tauri::generate_context!())
-        .expect("error while building AppLocal")
+        .expect("error while building Devora")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
                 let state = app.state::<AppState>();

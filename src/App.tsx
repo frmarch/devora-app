@@ -67,7 +67,7 @@ export default function App() {
   return (
     <div className="shell">
       <aside className="sidebar">
-        <div className="brand"><div className="logo"><Sparkles size={18} /></div><span>AppLocal</span></div>
+        <div className="brand"><div className="logo"><Sparkles size={18} /></div><span>Devora</span></div>
         <nav>
           {nav.map((n) => (
             <button key={n.id} className={page === n.id ? "nav active" : "nav"} onClick={() => setPage(n.id)}>
@@ -144,7 +144,7 @@ function Dashboard({ status, settings, projects, busy, run, go }: {
     <>
       <Header title="Hola 👋" sub={`Tus proyectos en ${settings.www_dir} se publican como carpeta.${settings.tld}`}>
         <button className="btn ghost" onClick={() => api.terminal()}><Terminal size={16} />Terminal</button>
-        <button className="btn ghost" onClick={() => openPath(settings.www_dir)}><FolderOpen size={16} />Carpeta www</button>
+        <button className="btn ghost" onClick={() => openPath(settings.www_dir)}><FolderOpen size={16} />Carpeta sites</button>
       </Header>
       {missing && (
         <div className="banner">
@@ -290,7 +290,7 @@ function Versions({ status, run, toast }: { status: Status; run: Run; toast: (t:
 
   return (
     <>
-      <Header title="Versiones" sub="Descarga varias versiones y cambia entre ellas con un clic. Todo se guarda en tu carpeta de AppLocal." />
+      <Header title="Versiones" sub="Descarga varias versiones y cambia entre ellas con un clic. Todo se guarda en tu carpeta de Devora." />
       {sections.map((s) => (
         <section key={s.kind} className="card block">
           <div className="section-head"><div><h2>{s.title}</h2><p className="muted small">{s.desc}</p></div></div>

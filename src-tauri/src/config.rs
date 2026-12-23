@@ -2,9 +2,17 @@
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-/// Base directory without spaces: Apache and MySQL configs are simpler and safer that way.
+/// Internal data (binaries, configs, MySQL data, logs) in %LOCALAPPDATA%\Devora; DEVORA_HOME overrides it (tests).
 pub fn base_dir() -> PathBuf {
-    std::env::var_os("APPLOCAL_HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\AppLocal"))
+    if let Some(h) = std::env::var_os("DEVORA_HOME") {
+        return PathBuf::from(h);
+    }
+    std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\ProgramData")).join("Devora")
+}
+
+/// Default projects folder: %USERPROFILE%\Devora\sites.
+pub fn default_sites_dir() -> PathBuf {
+    std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_else(base_dir).join("Devora").join("sites")
 }
 
 pub fn bin_dir(kind: &str) -> PathBuf { base_dir().join("bin").join(kind) }
@@ -30,7 +38,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            www_dir: base_dir().join("www"),
+            www_dir: default_sites_dir(),
             tld: "test".into(),
             http_port: 80,
             mysql_port: 3306,
