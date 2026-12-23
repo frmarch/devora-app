@@ -4,10 +4,12 @@ pub mod proc;
 pub mod projects;
 pub mod services;
 pub mod sites;
+mod tray;
 
 use config::Settings;
 use serde::Serialize;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::sync::Mutex;
 use tauri::{Manager, State};
 
@@ -15,6 +17,11 @@ pub struct AppState {
     settings: Mutex<Settings>,
     services: Mutex<services::Services>,
     last_hosts: Mutex<Vec<String>>,
+    /// Tray state: starts in progress, whether the last start failed, last known running count.
+    starting: AtomicUsize,
+    start_failed: AtomicBool,
+    last_running: AtomicUsize,
+    tray_key: AtomicUsize,
 }
 
 type Res<T> = Result<T, String>;
@@ -97,31 +104,51 @@ fn sync_inner(state: &AppState) -> Res<bool> {
 #[tauri::command]
 async fn sync_sites(state: State<'_, AppState>) -> Res<bool> { sync_inner(&state) }
 
-#[tauri::command]
-async fn start_service(state: State<'_, AppState>, name: String) -> Res<()> {
+fn start_inner(app: &tauri::AppHandle, state: &AppState, name: &str) -> Res<()> {
+    use std::sync::atomic::Ordering::Relaxed;
     let s = state.settings.lock().unwrap().clone();
     if name == "apache" {
         // A declined UAC prompt must not keep Apache from starting; vhosts are still written.
-        let _ = sync_inner(&state);
+        let _ = sync_inner(state);
     }
-    let mut sv = state.services.lock().unwrap();
-    match name.as_str() {
-        "apache" => sv.start_apache(&s),
-        "mysql" => sv.start_mysql(&s),
-        _ => Err(format!("Servicio desconocido: {name}")),
-    }
+    state.starting.fetch_add(1, Relaxed);
+    tray::refresh(app);
+    let r = {
+        let mut sv = state.services.lock().unwrap();
+        match name {
+            "apache" => sv.start_apache(&s),
+            "mysql" => sv.start_mysql(&s),
+            _ => Err(format!("Servicio desconocido: {name}")),
+        }
+    };
+    state.start_failed.store(r.is_err(), Relaxed);
+    state.starting.fetch_sub(1, Relaxed);
+    tray::refresh(app);
+    r
 }
 
-#[tauri::command]
-async fn stop_service(state: State<'_, AppState>, name: String) -> Res<()> {
+fn stop_inner(state: &AppState, name: &str) -> Res<()> {
     let s = state.settings.lock().unwrap().clone();
     let mut sv = state.services.lock().unwrap();
-    match name.as_str() {
+    match name {
         "apache" => sv.stop_apache(),
         "mysql" => sv.stop_mysql(&s),
         _ => return Err(format!("Servicio desconocido: {name}")),
     }
+    state.start_failed.store(false, std::sync::atomic::Ordering::Relaxed);
     Ok(())
+}
+
+#[tauri::command]
+async fn start_service(app: tauri::AppHandle, state: State<'_, AppState>, name: String) -> Res<()> {
+    start_inner(&app, &state, &name)
+}
+
+#[tauri::command]
+async fn stop_service(app: tauri::AppHandle, state: State<'_, AppState>, name: String) -> Res<()> {
+    let r = stop_inner(&state, &name);
+    tray::refresh(&app);
+    r
 }
 
 #[tauri::command]
@@ -279,6 +306,23 @@ pub fn run() {
             settings: Mutex::new(settings),
             services: Mutex::new(services::Services::default()),
             last_hosts: Mutex::new(Vec::new()),
+            starting: AtomicUsize::new(0),
+            start_failed: AtomicBool::new(false),
+            last_running: AtomicUsize::new(0),
+            tray_key: AtomicUsize::new(0),
+        })
+        .setup(|app| {
+            tray::setup(app.handle())?;
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            // Closing the main window hides it to the tray; "Salir" quits.
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == "main" {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
         })
         .invoke_handler(tauri::generate_handler![
             get_settings, save_settings, get_status, list_projects, sync_sites, start_service, stop_service,
