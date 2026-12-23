@@ -190,7 +190,7 @@ function Dashboard({ status, settings, projects, busy, run, go, starting, failed
     on ? "activo" : starting && (busy === name || busy === "all") ? "iniciando" : failed ? "error" : "detenido";
   return (
     <>
-      <Header title="Hola 👋" sub={`Tus proyectos en ${settings.www_dir} se publican como carpeta.${settings.tld}`}>
+      <Header title="Inicio" sub={`Tus proyectos en ${settings.www_dir} se publican como carpeta.${settings.tld}`}>
         <button className="dv-boton dv-boton--secundario" onClick={() => api.terminal()}><Icon n="terminal" />Terminal</button>
         <button className="dv-boton dv-boton--secundario" onClick={() => openPath(settings.www_dir)}><Icon n="abrir" />Carpeta sites</button>
       </Header>
