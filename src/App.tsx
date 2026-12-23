@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { open as openDialog, ask, message } from "@tauri-apps/plugin-dialog";
 import { parseLogLine } from "./logs";
 import { openUrl, openPath } from "@tauri-apps/plugin-opener";
 import sprite from "./brand/sprite.svg?raw";
@@ -453,8 +453,8 @@ function Logs() {
     return () => clearInterval(t);
   }, [load]);
   const clear = async () => {
-    if (!window.confirm("¿Limpiar este registro? Se borrará todo su contenido.")) return;
-    try { await api.clearLog(name); } catch (e) { window.alert(String(e)); }
+    if (!(await ask("¿Limpiar este registro? Se borrará todo su contenido.", { title: "Limpiar registro", kind: "warning", okLabel: "Limpiar", cancelLabel: "Cancelar" }))) return;
+    try { await api.clearLog(name); } catch (e) { await message(errText(e), { title: "Limpiar registro", kind: "error" }); }
     load();
   };
   const lines = text ? text.split("\n").map(parseLogLine) : [];
