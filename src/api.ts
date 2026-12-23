@@ -1,0 +1,35 @@
+import { invoke } from "@tauri-apps/api/core";
+
+export type ProjectKind = "bedrock" | "laravel" | "wordpress" | "php";
+export interface Project { name: string; host: string; url: string; path: string; docroot: string; kind: ProjectKind }
+export interface Settings {
+  www_dir: string; tld: string; http_port: number; mysql_port: number;
+  php_version: string | null; apache_version: string | null; mysql_version: string | null; auto_sync: boolean;
+}
+export interface Status {
+  apache: boolean; mysql: boolean; php: string | null; apache_version: string | null; mysql_version: string | null;
+  phpmyadmin: boolean; composer: boolean; base_dir: string;
+}
+export interface Package { kind: string; version: string; folder: string; url: string; size: string | null }
+export type Installed = Record<"php" | "apache" | "mysql", string[]>;
+
+export const api = {
+  settings: () => invoke<Settings>("get_settings"),
+  saveSettings: (settings: Settings) => invoke<void>("save_settings", { settings }),
+  status: () => invoke<Status>("get_status"),
+  projects: () => invoke<Project[]>("list_projects"),
+  sync: () => invoke<boolean>("sync_sites"),
+  start: (name: string) => invoke<void>("start_service", { name }),
+  stop: (name: string) => invoke<void>("stop_service", { name }),
+  installed: () => invoke<Installed>("installed_versions"),
+  available: () => invoke<Package[]>("available_versions"),
+  install: (pkg: Package) => invoke<void>("install_package", { package: pkg }),
+  setVersion: (kind: string, folder: string) => invoke<void>("set_version", { kind, folder }),
+  createDatabase: (name: string) => invoke<string>("create_database", { name }),
+  databases: () => invoke<string[]>("list_databases"),
+  terminal: (path?: string) => invoke<void>("open_terminal", { path: path ?? null }),
+  log: (name: string) => invoke<string>("read_log", { name }),
+  createProject: (name: string, template: string) => invoke<void>("create_project", { name, template }),
+};
+
+export const errText = (e: unknown) => (typeof e === "string" ? e : e instanceof Error ? e.message : JSON.stringify(e));

@@ -1,0 +1,65 @@
+# AppLocal
+
+Open-source local PHP development environment for Windows, inspired by Laragon, with a modern UI.
+Built with [Tauri 2](https://tauri.app) (Rust core) and React.
+
+## Features
+
+- **Start/stop Apache and MySQL** with one click (clean MySQL shutdown via `mysqladmin`).
+- **Version manager**: download official builds and switch between them:
+  - PHP — Thread Safe x64 builds from `downloads.php.net/~windows` (loaded through `mod_php`)
+  - Apache — Apache Lounge Win64
+  - MySQL — Community Server 8.0 / 8.4 / 9.4 (`cdn.mysql.com`), one data folder per series
+  - phpMyAdmin (auto-login as `root`, available at `http://localhost/phpmyadmin`) and Composer
+- **Automatic virtual hosts**: every folder in the projects root becomes `http://<folder>.<tld>`.
+  - The TLD (`test` by default) is editable in *Configuración*.
+  - Folder names are turned into valid hostnames (`Mi Sitio` → `mi-sitio.test`, `diseño` → `diseno.test`).
+  - New or removed folders are picked up automatically every few seconds.
+- **Document root detection**:
+  | Project | Detected by | Served from |
+  |---|---|---|
+  | Bedrock | `config/application.php` + `web/` | `/web` |
+  | Laravel | `artisan` + `public/index.php` | `/public` |
+  | Other with `public/index.php` | `public/index.php` | `/public` |
+  | WordPress / plain PHP | everything else | project root |
+- **New project wizard**: blank, WordPress, Bedrock, Laravel (database created automatically when MySQL is running).
+- Databases page, per-project "create database", terminal with `php`/`mysql`/`composer` on `PATH`, live logs.
+
+## How it works
+
+Everything lives under `C:\AppLocal` (override with the `APPLOCAL_HOME` environment variable):
+
+```
+C:\AppLocal
+├─ bin\php\php-8.4.x\  bin\apache\apache-2.4.x\  bin\mysql\mysql-8.4.x\  bin\phpmyadmin\  bin\composer\
+├─ etc\apache\httpd.conf               generated on every Apache start
+├─ etc\apache\sites-enabled\auto.<host>.conf   one vhost per project
+├─ etc\mysql\my.ini
+├─ data\mysql-8.4\                     MySQL data
+├─ logs\  tmp\  www\  config.json
+```
+
+Hosts entries are written to `C:\Windows\System32\drivers\etc\hosts` as
+`127.0.0.1  <host>  # applocal`. Lines without that marker (including Laragon's) are never touched.
+Writing the hosts file needs administrator rights, so Windows shows a UAC prompt when the list of sites changes.
+
+## Requirements
+
+- Windows 10/11 x64
+- [Microsoft Visual C++ Redistributable 2015-2022 x64](https://aka.ms/vs/17/release/vc_redist.x64.exe) (needed by PHP, Apache and MySQL builds)
+- Port 80 and 3306 free (stop Laragon/XAMPP/IIS first, or change the ports in *Configuración*)
+
+## Development
+
+```bash
+npm install
+npm run tauri dev        # run the app
+cd src-tauri && cargo test   # core tests
+npm run tauri build      # installers in src-tauri/target/release/bundle (NSIS .exe and .msi)
+```
+
+Development needs Node.js 20+, Rust (stable) and the MSVC build tools.
+
+## License
+
+MIT
