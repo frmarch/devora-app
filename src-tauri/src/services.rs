@@ -89,15 +89,66 @@ pub fn tune_php_ini(ini: &str, php_dir: &Path) -> String {
         .join("\r\n")
 }
 
-pub fn ensure_php_ini(php: &Path) -> Result<(), String> {
+pub fn ensure_php_ini(php: &Path, ca_bundle: Option<&Path>) -> Result<(), String> {
     let ini = php.join("php.ini");
-    if ini.is_file() {
-        return Ok(());
+    if !ini.is_file() {
+        let src = ["php.ini-development", "php.ini-production"].iter().map(|n| php.join(n)).find(|p| p.is_file())
+            .ok_or("La versión de PHP no trae php.ini-development")?;
+        let base = std::fs::read_to_string(src).map_err(|e| e.to_string())?;
+        std::fs::write(&ini, tune_php_ini(&base, php)).map_err(|e| e.to_string())?;
     }
-    let src = ["php.ini-development", "php.ini-production"].iter().map(|n| php.join(n)).find(|p| p.is_file())
-        .ok_or("La versión de PHP no trae php.ini-development")?;
-    let base = std::fs::read_to_string(src).map_err(|e| e.to_string())?;
-    std::fs::write(&ini, tune_php_ini(&base, php)).map_err(|e| e.to_string())
+    // Also applied to existing php.ini files, so installs made before this fix get HTTPS working too.
+    if let Some(ca) = ca_bundle {
+        let cur = std::fs::read_to_string(&ini).map_err(|e| e.to_string())?;
+        let next = set_ca_bundle(&cur, ca);
+        if next != cur {
+            std::fs::write(&ini, next).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
+/// Points PHP's curl and openssl at a CA bundle; Windows PHP ships none, so every outgoing HTTPS call fails
+/// with "cURL error 60: unable to get local issuer certificate".
+pub fn set_ca_bundle(ini: &str, ca: &Path) -> String {
+    let ca = fwd(ca);
+    let eol = if ini.contains("\r\n") { "\r\n" } else { "\n" };
+    ini.lines()
+        .map(|l| {
+            let t = l.trim_start().trim_start_matches(';').trim_start();
+            if t.starts_with("curl.cainfo") {
+                format!("curl.cainfo = \"{ca}\"")
+            } else if t.starts_with("openssl.cafile") {
+                format!("openssl.cafile = \"{ca}\"")
+            } else {
+                l.to_string()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(eol)
+}
+
+/// Exports the Windows trusted root certificates to etc/ssl/ca-bundle.crt (refreshed weekly), so PHP trusts
+/// exactly what Windows trusts, including corporate roots.
+pub fn ensure_ca_bundle() -> Option<PathBuf> {
+    let file = config::etc_dir().join("ssl").join("ca-bundle.crt");
+    let fresh = std::fs::metadata(&file).ok()
+        .and_then(|m| m.modified().ok())
+        .and_then(|t| t.elapsed().ok())
+        .is_some_and(|age| age.as_secs() < 7 * 24 * 3600);
+    if !fresh {
+        let _ = std::fs::create_dir_all(file.parent()?);
+        let script = format!(
+            "$o = foreach ($c in Get-ChildItem Cert:\\LocalMachine\\Root, Cert:\\CurrentUser\\Root) {{ \
+             '-----BEGIN CERTIFICATE-----'; [Convert]::ToBase64String($c.RawData, 'InsertLineBreaks'); '-----END CERTIFICATE-----' }}; \
+             Set-Content -Encoding ascii -LiteralPath '{}' -Value $o",
+            file.to_string_lossy().replace('\'', "''")
+        );
+        let _ = proc::command("powershell")
+            .args(["-NoProfile", "-EncodedCommand", &crate::sites::encode_ps(&script)])
+            .status();
+    }
+    file.is_file().then_some(file)
 }
 
 pub fn render_my_ini(s: &Settings, mysql: &Path, datadir: &Path) -> String {
@@ -167,7 +218,7 @@ impl Services {
         if self.apache_running() { return Ok(()); }
         let apache = selected("apache", &s.apache_version).ok_or("Apache no está instalado. Descárgalo en la sección Versiones.")?;
         let php = selected("php", &s.php_version);
-        if let Some(php) = &php { ensure_php_ini(php)?; }
+        if let Some(php) = &php { ensure_php_ini(php, ensure_ca_bundle().as_deref())?; }
         let pma = Some(config::bin_dir("phpmyadmin")).filter(|p| p.join("index.php").is_file());
         if let Some(pma) = &pma {
             let cfg = pma.join("config.inc.php");
@@ -281,6 +332,24 @@ mod tests {
         assert!(c.contains("Alias /phpmyadmin \"C:/a/pma\""));
         assert!(c.contains("LoadModule rewrite_module"));
         assert!(c.contains("sites-enabled/*.conf"));
+    }
+
+    #[test]
+    fn ca_bundle_set_for_curl_and_openssl() {
+        let ini = ";curl.cainfo =\r\n;openssl.cafile=\r\nmemory_limit = 512M";
+        let out = set_ca_bundle(ini, Path::new(r"C:\D\etc\ssl\ca-bundle.crt"));
+        assert_eq!(out, "curl.cainfo = \"C:/D/etc/ssl/ca-bundle.crt\"\r\nopenssl.cafile = \"C:/D/etc/ssl/ca-bundle.crt\"\r\nmemory_limit = 512M");
+        assert_eq!(set_ca_bundle(&out, Path::new(r"C:\D\etc\ssl\ca-bundle.crt")), out);
+    }
+
+    #[test]
+    fn windows_roots_exported_as_pem_bundle() {
+        let home = std::env::temp_dir().join(format!("devora-ca-{}", std::process::id()));
+        std::env::set_var("DEVORA_HOME", &home);
+        let file = ensure_ca_bundle().expect("bundle written");
+        let body = std::fs::read_to_string(&file).unwrap();
+        assert!(body.matches("-----BEGIN CERTIFICATE-----").count() > 10);
+        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]

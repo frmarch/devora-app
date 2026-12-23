@@ -99,7 +99,7 @@ fn copy_script(src: &Path, dst: &Path) -> String {
 }
 
 /// Base64 of UTF-16LE, the format powershell -EncodedCommand expects.
-fn encode_ps(script: &str) -> String {
+pub(crate) fn encode_ps(script: &str) -> String {
     const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let bytes: Vec<u8> = script.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
     let mut out = String::new();
