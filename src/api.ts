@@ -4,7 +4,7 @@ export type ProjectKind = "bedrock" | "laravel" | "wordpress" | "php";
 export interface Project { name: string; host: string; url: string; path: string; docroot: string; kind: ProjectKind }
 export interface Settings {
   www_dir: string; tld: string; http_port: number; mysql_port: number;
-  php_version: string | null; apache_version: string | null; mysql_version: string | null; auto_sync: boolean;
+  php_version: string | null; apache_version: string | null; mysql_version: string | null; auto_sync: boolean; manage_hosts: boolean;
 }
 export interface Status {
   apache: boolean; mysql: boolean; php: string | null; apache_version: string | null; mysql_version: string | null;

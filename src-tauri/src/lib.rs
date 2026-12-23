@@ -81,7 +81,7 @@ fn sync_inner(state: &AppState) -> Res<bool> {
     let changed = sites::write_vhosts(&dir, &list, s.http_port).map_err(|e| e.to_string())?;
     let hosts: Vec<String> = list.iter().map(|p| p.host.clone()).collect();
     let mut last = state.last_hosts.lock().unwrap();
-    if *last != hosts {
+    if s.manage_hosts && *last != hosts {
         sites::apply_hosts(&hosts)?;
         *last = hosts;
     }
@@ -101,7 +101,8 @@ async fn sync_sites(state: State<'_, AppState>) -> Res<bool> { sync_inner(&state
 async fn start_service(state: State<'_, AppState>, name: String) -> Res<()> {
     let s = state.settings.lock().unwrap().clone();
     if name == "apache" {
-        let _ = sync_inner(&state)?;
+        // A declined UAC prompt must not keep Apache from starting; vhosts are still written.
+        let _ = sync_inner(&state);
     }
     let mut sv = state.services.lock().unwrap();
     match name.as_str() {

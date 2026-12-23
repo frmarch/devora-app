@@ -24,6 +24,7 @@ pub struct Settings {
     pub apache_version: Option<String>,
     pub mysql_version: Option<String>,
     pub auto_sync: bool,
+    pub manage_hosts: bool,
 }
 
 impl Default for Settings {
@@ -37,6 +38,7 @@ impl Default for Settings {
             apache_version: None,
             mysql_version: None,
             auto_sync: true,
+            manage_hosts: true,
         }
     }
 }

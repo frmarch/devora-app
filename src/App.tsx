@@ -413,6 +413,8 @@ function SettingsPage({ settings, run }: { settings: Settings; run: Run }) {
         </div>
         <label className="check"><input type="checkbox" checked={s.auto_sync} onChange={(e) => setS({ ...s, auto_sync: e.target.checked })} />
           Crear los sitios automáticamente cuando aparece una carpeta nueva</label>
+        <label className="check"><input type="checkbox" checked={s.manage_hosts} onChange={(e) => setS({ ...s, manage_hosts: e.target.checked })} />
+          Gestionar el archivo hosts de Windows (pide permiso de administrador al agregar sitios)</label>
         <div className="row end">
           <button className="btn primary" onClick={() => run("settings", async () => { await api.saveSettings(s); await api.sync(); }, "Configuración guardada")}>Guardar</button>
         </div>
