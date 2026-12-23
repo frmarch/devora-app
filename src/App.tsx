@@ -389,12 +389,21 @@ function DownloadChip({ p, prog, onClick, done }: { p: Package; prog?: { receive
   const working = prog && prog.stage !== "done";
   const pct = prog && prog.total ? Math.round((prog.received / prog.total) * 100) : null;
   const label = p.kind === "phpmyadmin" ? "phpMyAdmin" : p.kind === "composer" ? "Composer" : p.version;
+  if (done && !working) {
+    return (
+      <div className="version current">
+        <span className="dv-estado dv-estado--activo"><Icon n="listo" size={16} />{label} instalado</span>
+        <button className="dv-boton dv-boton--fantasma" onClick={onClick} title="Descargar la última versión">
+          <Icon n="actualizar" size={16} />Actualizar
+        </button>
+      </div>
+    );
+  }
   return (
     <button className="dl" disabled={!!working} onClick={onClick}>
       {working ? <Cargando size={18} /> : <Icon n={done ? "actualizar" : "descargar"} size={18} />}
       <span>{label}</span>
       {working && <small>{prog!.stage === "extract" ? "extrayendo…" : pct !== null ? `${pct}%` : `${(prog!.received / 1e6).toFixed(1)} MB`}</small>}
-      {!working && done && <small>actualizar</small>}
       {!working && !done && p.size && <small>{p.size}</small>}
       {working && pct !== null && <i className="bar" style={{ width: `${pct}%` }} />}
     </button>
