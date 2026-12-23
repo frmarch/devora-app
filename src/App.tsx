@@ -2,14 +2,36 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { openUrl, openPath } from "@tauri-apps/plugin-opener";
-import {
-  Activity, Database, FolderOpen, Globe, HardDrive, LayoutDashboard, Layers, Loader2, Play, Plus, RefreshCw,
-  ScrollText, Settings as Cog, Square, Terminal, Download, Check, ExternalLink, Search, Sparkles,
-} from "lucide-react";
+import sprite from "./brand/sprite.svg?raw";
+import logo from "./brand/logo/devora-horizontal-oscuro.svg";
+import inicioAnim from "./brand/animaciones/devora-inicio.svg";
+import cargandoAnim from "./brand/animaciones/devora-cargando.svg";
+import ilSinProyectos from "./brand/ilustraciones/sin-proyectos.svg";
+import ilError from "./brand/ilustraciones/servicio-con-error.svg";
+import ilListo from "./brand/ilustraciones/todo-listo.svg";
 import { api, errText, type Installed, type Package, type Project, type Settings, type Status } from "./api";
 
 type Page = "dashboard" | "projects" | "versions" | "databases" | "logs" | "settings";
 type Toast = { id: number; text: string; kind: "ok" | "err" };
+
+/** Kit icon (03-iconos-interfaz) from the inlined sprite; takes currentColor. */
+function Icon({ n, size = 20 }: { n: string; size?: number }) {
+  return <svg width={size} height={size} aria-hidden="true"><use href={`#dv-${n}`} /></svg>;
+}
+
+/** Kit loading animation (05-animaciones/devora-cargando.svg). */
+function Cargando({ size = 20 }: { size?: number }) {
+  return <img className="cargando" src={cargandoAnim} width={size * 0.76} height={size} alt="Cargando" />;
+}
+
+type Aura = "activo" | "parcial" | "iniciando" | "error" | "detenido";
+const AURA_TEXT: Record<Aura, [string, string]> = {
+  activo: ["Todo encendido", "Apache y MySQL en ejecución"],
+  parcial: ["Encendido en parte", "Un servicio en ejecución"],
+  iniciando: ["Encendiendo", "Iniciando servicios…"],
+  error: ["Algo falló", "No se pudo iniciar. Revisa los Registros"],
+  detenido: ["Todo detenido", "Ningún servicio en ejecución"],
+};
 
 const KIND_LABEL: Record<string, string> = { bedrock: "Bedrock", laravel: "Laravel", wordpress: "WordPress", php: "PHP" };
 
@@ -20,6 +42,10 @@ export default function App() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
+  const [starting, setStarting] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [splash, setSplash] = useState(true);
+  useEffect(() => { const t = setTimeout(() => setSplash(false), 1500); return () => clearTimeout(t); }, []);
 
   const toast = useCallback((text: string, kind: Toast["kind"] = "ok") => {
     const id = Date.now() + Math.random();
@@ -32,10 +58,11 @@ export default function App() {
     setStatus(st); setSettings(se); setProjects(pr);
   }, []);
 
-  const run = useCallback(async (key: string, fn: () => Promise<unknown>, ok?: string) => {
+  const run = useCallback(async (key: string, fn: () => Promise<unknown>, ok?: string, start = false) => {
     setBusy(key);
-    try { await fn(); if (ok) toast(ok); } catch (e) { toast(errText(e), "err"); }
-    finally { setBusy(null); refresh(); }
+    if (start) { setStarting(true); setFailed(false); }
+    try { await fn(); if (ok) toast(ok); } catch (e) { toast(errText(e), "err"); if (start) setFailed(true); }
+    finally { setBusy(null); setStarting(false); refresh(); }
   }, [refresh, toast]);
 
   useEffect(() => { refresh(); }, [refresh]);
@@ -51,34 +78,47 @@ export default function App() {
     return () => clearInterval(t);
   }, []);
 
-  const startAll = () => run("all", async () => { await api.start("mysql"); await api.start("apache"); }, "Servicios iniciados");
+  const startAll = () => run("all", async () => { await api.start("mysql"); await api.start("apache"); }, "Servicios iniciados", true);
   const stopAll = () => run("all", async () => { await api.stop("apache"); await api.stop("mysql"); }, "Servicios detenidos");
   const running = !!status?.apache || !!status?.mysql;
+  const aura: Aura = starting ? "iniciando" : failed && !(status?.apache && status?.mysql) ? "error"
+    : status?.apache && status?.mysql ? "activo" : running ? "parcial" : "detenido";
 
-  const nav: { id: Page; label: string; icon: React.ReactNode }[] = [
-    { id: "dashboard", label: "Inicio", icon: <LayoutDashboard size={18} /> },
-    { id: "projects", label: "Proyectos", icon: <Globe size={18} /> },
-    { id: "versions", label: "Versiones", icon: <Layers size={18} /> },
-    { id: "databases", label: "Bases de datos", icon: <Database size={18} /> },
-    { id: "logs", label: "Registros", icon: <ScrollText size={18} /> },
-    { id: "settings", label: "Configuración", icon: <Cog size={18} /> },
+  const nav: { id: Page; label: string; icon: string }[] = [
+    { id: "dashboard", label: "Inicio", icon: "servicios" },
+    { id: "projects", label: "Proyectos", icon: "proyectos" },
+    { id: "versions", label: "Versiones", icon: "descargar" },
+    { id: "databases", label: "Bases de datos", icon: "base-de-datos" },
+    { id: "logs", label: "Registros", icon: "registros" },
+    { id: "settings", label: "Configuración", icon: "ajustes" },
   ];
 
   return (
     <div className="shell">
+      <div style={{ display: "none" }} dangerouslySetInnerHTML={{ __html: sprite }} />
+      {splash && <div className="splash"><img src={inicioAnim} width={114} height={150} alt="Devora" /></div>}
       <aside className="sidebar">
-        <div className="brand"><div className="logo"><Sparkles size={18} /></div><span>Devora</span></div>
-        <nav>
+        <div className="brand"><img src={logo} height={28} alt="Devora" /></div>
+        <nav className="dv-nav" aria-label="Principal">
           {nav.map((n) => (
-            <button key={n.id} className={page === n.id ? "nav active" : "nav"} onClick={() => setPage(n.id)}>
-              {n.icon}<span>{n.label}</span>
+            <a key={n.id} href={`#${n.id}`} aria-current={page === n.id ? "page" : undefined}
+              onClick={(e) => { e.preventDefault(); setPage(n.id); }}>
+              <Icon n={n.icon} /><span>{n.label}</span>
               {n.id === "projects" && <em>{projects.length}</em>}
-            </button>
+            </a>
           ))}
         </nav>
         <div className="side-foot">
-          <button className={running ? "btn danger wide" : "btn primary wide"} disabled={busy === "all"} onClick={running ? stopAll : startAll}>
-            {busy === "all" ? <Loader2 className="spin" size={16} /> : running ? <Square size={16} /> : <Play size={16} />}
+          <div className="aura-box" role="status">
+            <svg className="dv-aura" data-aura={aura} viewBox="0 0 76 100" role="img" aria-label={AURA_TEXT[aura][0]}>
+              <path className="nucleo" d="M0 32H26A18 18 0 0 1 26 68H0Z" />
+              <path className="anillo-1" d="M0 20H26A30 30 0 0 1 26 80H0" />
+              <path className="anillo-2" d="M0 4H26A46 46 0 0 1 26 96H0" />
+            </svg>
+            <div><b>{AURA_TEXT[aura][0]}</b><div className="dv-ayuda">{AURA_TEXT[aura][1]}</div></div>
+          </div>
+          <button className={running ? "dv-boton dv-boton--peligro wide" : "dv-boton wide"} disabled={busy === "all"} onClick={running ? stopAll : startAll}>
+            {busy === "all" ? <Cargando /> : <Icon n={running ? "detener" : "iniciar"} />}
             {running ? "Detener todo" : "Iniciar todo"}
           </button>
         </div>
@@ -86,11 +126,12 @@ export default function App() {
 
       <main className="content">
         {page === "dashboard" && status && settings && (
-          <Dashboard status={status} settings={settings} projects={projects} busy={busy} run={run} go={setPage} />
+          <Dashboard status={status} settings={settings} projects={projects} busy={busy} run={run} go={setPage} starting={starting} failed={failed} />
         )}
+        {page === "dashboard" && !(status && settings) && <div className="center"><Cargando size={40} /></div>}
         {page === "projects" && settings && <Projects projects={projects} settings={settings} status={status} run={run} busy={busy} toast={toast} />}
         {page === "versions" && status && <Versions status={status} run={run} toast={toast} />}
-        {page === "databases" && status && <Databases status={status} run={run} />}
+        {page === "databases" && status && <Databases status={status} run={run} busy={busy} />}
         {page === "logs" && <Logs />}
         {page === "settings" && settings && <SettingsPage settings={settings} run={run} />}
       </main>
@@ -102,7 +143,7 @@ export default function App() {
   );
 }
 
-type Run = (key: string, fn: () => Promise<unknown>, ok?: string) => Promise<void>;
+type Run = (key: string, fn: () => Promise<unknown>, ok?: string, start?: boolean) => Promise<void>;
 
 function Header({ title, sub, children }: { title: string; sub?: string; children?: React.ReactNode }) {
   return (
@@ -113,70 +154,81 @@ function Header({ title, sub, children }: { title: string; sub?: string; childre
   );
 }
 
-function ServiceCard({ name, label, version, on, busy, run, icon, extra }: {
-  name: string; label: string; version: string | null; on: boolean; busy: string | null; run: Run; icon: React.ReactNode; extra?: React.ReactNode;
+type SvcState = "activo" | "iniciando" | "error" | "detenido";
+const SVC_TEXT: Record<SvcState, string> = { activo: "En ejecución", iniciando: "Iniciando", error: "Error al iniciar", detenido: "Detenido" };
+
+function ServiceRow({ name, label, version, port, on, busy, run, state, extra }: {
+  name: string; label: string; version: string | null; port: number; on: boolean; busy: string | null; run: Run; state: SvcState; extra?: React.ReactNode;
 }) {
   return (
-    <div className={`card service ${on ? "on" : ""}`}>
-      <div className="service-top">
-        <div className="service-icon">{icon}</div>
-        <span className={`pill ${on ? "green" : "gray"}`}><i />{on ? "En ejecución" : "Detenido"}</span>
-      </div>
-      <h3>{label}</h3>
-      <p className="muted">{version ?? "No instalado"}</p>
+    <li className="dv-fila">
+      <div className="dv-fila__nombre">{label} <span className="dv-codigo dv-secundario">{version ?? "No instalado"}</span></div>
+      <div className="dv-codigo">:{port}</div>
+      <div className={`dv-estado dv-estado--${state}`}>{SVC_TEXT[state]}</div>
       <div className="row">
-        <button className={on ? "btn ghost" : "btn primary"} disabled={busy === name || !version}
-          onClick={() => run(name, () => (on ? api.stop(name) : api.start(name)), on ? `${label} detenido` : `${label} iniciado`)}>
-          {busy === name ? <Loader2 className="spin" size={15} /> : on ? <Square size={15} /> : <Play size={15} />}
+        <button className={on ? "dv-boton dv-boton--secundario" : "dv-boton"} disabled={busy === name || !version}
+          onClick={() => run(name, () => (on ? api.stop(name) : api.start(name)), on ? `${label} detenido` : `${label} iniciado`, !on)}>
+          {busy === name ? <Cargando /> : <Icon n={on ? "detener" : "iniciar"} />}
           {on ? "Detener" : "Iniciar"}
         </button>
         {extra}
       </div>
-    </div>
+    </li>
   );
 }
 
-function Dashboard({ status, settings, projects, busy, run, go }: {
-  status: Status; settings: Settings; projects: Project[]; busy: string | null; run: Run; go: (p: Page) => void;
+function Dashboard({ status, settings, projects, busy, run, go, starting, failed }: {
+  status: Status; settings: Settings; projects: Project[]; busy: string | null; run: Run; go: (p: Page) => void; starting: boolean; failed: boolean;
 }) {
   const missing = !status.apache_version || !status.php || !status.mysql_version;
+  const st = (name: string, on: boolean): SvcState =>
+    on ? "activo" : starting && (busy === name || busy === "all") ? "iniciando" : failed ? "error" : "detenido";
   return (
     <>
       <Header title="Hola 👋" sub={`Tus proyectos en ${settings.www_dir} se publican como carpeta.${settings.tld}`}>
-        <button className="btn ghost" onClick={() => api.terminal()}><Terminal size={16} />Terminal</button>
-        <button className="btn ghost" onClick={() => openPath(settings.www_dir)}><FolderOpen size={16} />Carpeta sites</button>
+        <button className="dv-boton dv-boton--secundario" onClick={() => api.terminal()}><Icon n="terminal" />Terminal</button>
+        <button className="dv-boton dv-boton--secundario" onClick={() => openPath(settings.www_dir)}><Icon n="abrir" />Carpeta sites</button>
       </Header>
       {missing && (
-        <div className="banner">
-          <Download size={18} />
-          <div><b>Faltan componentes.</b> Descarga Apache, PHP y MySQL (y phpMyAdmin) para empezar.</div>
-          <button className="btn primary" onClick={() => go("versions")}>Ir a Versiones</button>
+        <div className="dv-aviso banner">
+          <Icon n="alerta" size={22} />
+          <div className="dv-aviso__texto"><b>Faltan componentes.</b> Descarga Apache, PHP y MySQL (y phpMyAdmin) para empezar.</div>
+          <button className="dv-boton" onClick={() => go("versions")}>Ir a Versiones</button>
         </div>
       )}
-      <div className="grid3">
-        <ServiceCard name="apache" label="Apache" version={status.apache_version} on={status.apache} busy={busy} run={run} icon={<Globe size={20} />}
-          extra={status.apache && <button className="btn ghost" onClick={() => openUrl(`http://localhost:${settings.http_port}`)}><ExternalLink size={15} /></button>} />
-        <ServiceCard name="mysql" label="MySQL" version={status.mysql_version} on={status.mysql} busy={busy} run={run} icon={<Database size={20} />}
+      <h2 className="sec-title">Servicios</h2>
+      <ul className="dv-lista">
+        <ServiceRow name="apache" label="Apache" version={status.apache_version} port={settings.http_port} on={status.apache} state={st("apache", status.apache)} busy={busy} run={run}
+          extra={status.apache && <button className="dv-boton dv-boton--secundario dv-boton--icono" aria-label="Abrir sitio local" onClick={() => openUrl(`http://localhost:${settings.http_port}`)}><Icon n="navegador" /></button>} />
+        <ServiceRow name="mysql" label="MySQL" version={status.mysql_version} port={settings.mysql_port} on={status.mysql} state={st("mysql", status.mysql)} busy={busy} run={run}
           extra={status.phpmyadmin && status.apache && (
-            <button className="btn ghost" onClick={() => openUrl(`http://localhost:${settings.http_port}/phpmyadmin`)}>phpMyAdmin</button>)} />
-        <div className="card service on-accent">
-          <div className="service-top"><div className="service-icon"><Activity size={20} /></div></div>
-          <h3>PHP</h3>
-          <p className="muted">{status.php ?? "No instalado"}</p>
-          <div className="row"><button className="btn ghost" onClick={() => go("versions")}>Cambiar versión</button></div>
-        </div>
-      </div>
-      <div className="section-head"><h2>Proyectos recientes</h2><button className="link" onClick={() => go("projects")}>Ver todos</button></div>
+            <button className="dv-boton dv-boton--fantasma" onClick={() => openUrl(`http://localhost:${settings.http_port}/phpmyadmin`)}>phpMyAdmin</button>)} />
+        <li className="dv-fila">
+          <div className="dv-fila__nombre">PHP <span className="dv-codigo dv-secundario">{status.php ?? "No instalado"}</span></div>
+          <div />
+          <div className={`dv-estado ${status.php ? "dv-estado--activo" : ""}`}>{status.php ? "Instalado" : "No instalado"}</div>
+          <div className="row"><button className="dv-boton dv-boton--secundario" onClick={() => go("versions")}>Cambiar versión</button></div>
+        </li>
+      </ul>
+      <div className="section-head"><h2>Proyectos recientes</h2><button className="dv-boton dv-boton--fantasma" onClick={() => go("projects")}>Ver todos</button></div>
       <div className="project-grid">
         {projects.slice(0, 6).map((p) => <ProjectCard key={p.path} p={p} status={status} run={run} busy={busy} />)}
-        {projects.length === 0 && <Empty text={`Crea una carpeta en ${settings.www_dir} o usa "Nuevo proyecto".`} />}
       </div>
+      {projects.length === 0 && (
+        <Empty img={ilSinProyectos} title="Aún no tienes proyectos"
+          text={`Crea una carpeta en ${settings.www_dir} y Devora le asigna su dirección .${settings.tld}.`}
+          action={<button className="dv-boton" onClick={() => go("projects")}>Crear proyecto</button>} />
+      )}
     </>
   );
 }
 
-function Empty({ text }: { text: string }) {
-  return <div className="empty"><HardDrive size={28} /><p>{text}</p></div>;
+function Empty({ img, title, text, action }: { img: string; title: string; text: string; action?: React.ReactNode }) {
+  return (
+    <div className="dv-vacio">
+      <img src={img} alt="" /><h3>{title}</h3><div className="dv-secundario">{text}</div>{action}
+    </div>
+  );
 }
 
 function ProjectCard({ p, status, run, busy }: { p: Project; status: Status | null; run: Run; busy: string | null }) {
@@ -187,18 +239,18 @@ function ProjectCard({ p, status, run, busy }: { p: Project; status: Status | nu
         <div className={`avatar k-${p.kind}`}>{p.name.slice(0, 1).toUpperCase()}</div>
         <div className="grow">
           <h3>{p.name}</h3>
-          <button className="link url" onClick={() => openUrl(p.url)}>{p.host}<ExternalLink size={12} /></button>
+          <button className="link url" onClick={() => openUrl(p.url)}>{p.host}<Icon n="abrir" size={14} /></button>
         </div>
         <span className={`tag k-${p.kind}`}>{KIND_LABEL[p.kind]}</span>
       </div>
       <p className="muted small">Sirve desde <code>{docrootRel}</code></p>
       <div className="row">
-        <button className="btn ghost sm" disabled={!status?.apache} onClick={() => openUrl(p.url)}><Globe size={14} />Abrir</button>
-        <button className="btn ghost sm" onClick={() => openPath(p.path)}><FolderOpen size={14} /></button>
-        <button className="btn ghost sm" onClick={() => api.terminal(p.path)}><Terminal size={14} /></button>
-        <button className="btn ghost sm" disabled={!status?.mysql || busy === `db-${p.name}`}
+        <button className="dv-boton dv-boton--secundario sm" disabled={!status?.apache} onClick={() => openUrl(p.url)}><Icon n="navegador" />Abrir</button>
+        <button className="dv-boton dv-boton--secundario dv-boton--icono sm" aria-label="Abrir carpeta" title="Abrir carpeta" onClick={() => openPath(p.path)}><Icon n="abrir" /></button>
+        <button className="dv-boton dv-boton--secundario dv-boton--icono sm" aria-label="Abrir terminal" title="Abrir terminal" onClick={() => api.terminal(p.path)}><Icon n="terminal" /></button>
+        <button className="dv-boton dv-boton--secundario sm" disabled={!status?.mysql || busy === `db-${p.name}`}
           onClick={() => run(`db-${p.name}`, async () => api.createDatabase(p.name), `Base de datos creada para ${p.name}`)}>
-          <Database size={14} />Crear BD
+          <Icon n="base-de-datos" />Crear BD
         </button>
       </div>
     </div>
@@ -214,16 +266,19 @@ function Projects({ projects, settings, status, run, busy, toast }: {
   return (
     <>
       <Header title="Proyectos" sub={`Cada carpeta de ${settings.www_dir} es un sitio. Bedrock sirve /web y Laravel /public automáticamente.`}>
-        <button className="btn ghost" disabled={busy === "sync"} onClick={() => run("sync", api.sync, "Sitios sincronizados")}>
-          <RefreshCw size={16} className={busy === "sync" ? "spin" : ""} />Recargar
+        <button className="dv-boton dv-boton--secundario" disabled={busy === "sync"} onClick={() => run("sync", api.sync, "Sitios sincronizados")}>
+          {busy === "sync" ? <Cargando /> : <Icon n="actualizar" />}Recargar
         </button>
-        <button className="btn primary" onClick={() => setShowNew(true)}><Plus size={16} />Nuevo proyecto</button>
+        <button className="dv-boton" onClick={() => setShowNew(true)}><Icon n="agregar" />Nuevo proyecto</button>
       </Header>
-      <div className="search"><Search size={16} /><input placeholder="Buscar proyecto…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+      <div className="search"><Icon n="buscar" /><input className="dv-entrada" placeholder="Buscar proyecto…" aria-label="Buscar proyecto" value={q} onChange={(e) => setQ(e.target.value)} /></div>
       <div className="project-grid">
         {list.map((p) => <ProjectCard key={p.path} p={p} status={status} run={run} busy={busy} />)}
-        {list.length === 0 && <Empty text="No hay proyectos que coincidan." />}
       </div>
+      {list.length === 0 && (projects.length === 0
+        ? <Empty img={ilSinProyectos} title="Aún no tienes proyectos" text={`Crea el primero y Devora le asigna su dirección .${settings.tld}.`}
+            action={<button className="dv-boton" onClick={() => setShowNew(true)}>Crear proyecto</button>} />
+        : <Empty img={ilSinProyectos} title="Sin resultados" text="No hay proyectos que coincidan. Prueba con otro nombre." />)}
       {showNew && <NewProject status={status} onClose={() => setShowNew(false)} run={run} toast={toast} tld={settings.tld} />}
     </>
   );
@@ -244,7 +299,7 @@ function NewProject({ onClose, run, status, tld }: { onClose: () => void; run: R
     <div className="modal-bg" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         <h2>Nuevo proyecto</h2>
-        <label>Nombre<input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="mi-proyecto" /></label>
+        <label className="dv-campo">Nombre<input className="dv-entrada" autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="mi-proyecto" /></label>
         {slug && <p className="muted small">Se publicará en <b>http://{slug}.{tld}</b></p>}
         <div className="tpl-grid">
           {templates.map((t) => (
@@ -253,11 +308,11 @@ function NewProject({ onClose, run, status, tld }: { onClose: () => void; run: R
             </button>
           ))}
         </div>
-        {needsComposer && !status?.composer && <p className="warn small">Necesitas instalar Composer en Versiones.</p>}
+        {needsComposer && !status?.composer && <p className="dv-ayuda dv-ayuda--error">Necesitas instalar Composer en Versiones.</p>}
         {tpl !== "blank" && <p className="muted small">Si MySQL está encendido, se crea también la base de datos <code>{slug.replace(/-/g, "_")}</code>.</p>}
         <div className="row end">
-          <button className="btn ghost" onClick={onClose}>Cancelar</button>
-          <button className="btn primary" disabled={!slug || (needsComposer && !status?.composer)}
+          <button className="dv-boton dv-boton--secundario" onClick={onClose}>Cancelar</button>
+          <button className="dv-boton" disabled={!slug || (needsComposer && !status?.composer)}
             onClick={() => { onClose(); run("create", () => api.createProject(name, tpl), `Proyecto ${slug} creado`); }}>Crear</button>
         </div>
       </div>
@@ -298,14 +353,14 @@ function Versions({ status, run, toast }: { status: Status; run: Run; toast: (t:
             {installed[s.kind].map((v) => (
               <div key={v} className={`version ${active[s.kind] === v ? "current" : ""}`}>
                 <span>{v}</span>
-                {active[s.kind] === v ? <span className="pill green"><Check size={12} />Activa</span> :
-                  <button className="btn ghost sm" onClick={() => run(`use-${v}`, () => api.setVersion(s.kind, v), `${s.title} → ${v}`)}>Usar</button>}
+                {active[s.kind] === v ? <span className="dv-estado dv-estado--activo"><Icon n="listo" size={16} />Activa</span> :
+                  <button className="dv-boton dv-boton--secundario sm" onClick={() => run(`use-${v}`, () => api.setVersion(s.kind, v), `${s.title} → ${v}`)}>Usar</button>}
               </div>
             ))}
             {installed[s.kind].length === 0 && <p className="muted small">Ninguna instalada todavía.</p>}
           </div>
           <div className="downloads">
-            {available === null ? <p className="muted small"><Loader2 size={14} className="spin" /> Consultando versiones…</p> :
+            {available === null ? <p className="muted small row"><Cargando size={20} /> Consultando versiones…</p> :
               available.filter((p) => p.kind === s.kind && !installed[s.kind].includes(p.folder)).map((p) => (
                 <DownloadChip key={p.url} p={p} prog={progress[p.folder]} onClick={() => install(p)} />
               ))}
@@ -331,7 +386,7 @@ function DownloadChip({ p, prog, onClick, done }: { p: Package; prog?: { receive
   const label = p.kind === "phpmyadmin" ? "phpMyAdmin" : p.kind === "composer" ? "Composer" : p.version;
   return (
     <button className="dl" disabled={!!working} onClick={onClick}>
-      {working ? <Loader2 size={14} className="spin" /> : done ? <RefreshCw size={14} /> : <Download size={14} />}
+      {working ? <Cargando size={18} /> : <Icon n={done ? "actualizar" : "descargar"} size={18} />}
       <span>{label}</span>
       {working && <small>{prog!.stage === "extract" ? "extrayendo…" : pct !== null ? `${pct}%` : `${(prog!.received / 1e6).toFixed(1)} MB`}</small>}
       {!working && done && <small>actualizar</small>}
@@ -341,7 +396,7 @@ function DownloadChip({ p, prog, onClick, done }: { p: Package; prog?: { receive
   );
 }
 
-function Databases({ status, run }: { status: Status; run: Run }) {
+function Databases({ status, run, busy }: { status: Status; run: Run; busy: string | null }) {
   const [dbs, setDbs] = useState<string[]>([]);
   const [name, setName] = useState("");
   const load = useCallback(() => { if (status.mysql) api.databases().then(setDbs).catch(() => setDbs([])); }, [status.mysql]);
@@ -349,17 +404,23 @@ function Databases({ status, run }: { status: Status; run: Run }) {
   return (
     <>
       <Header title="Bases de datos" sub="Usuario root sin contraseña en 127.0.0.1 (solo desarrollo local).">
-        {status.phpmyadmin && <button className="btn primary" disabled={!status.apache} onClick={() => api.settings().then((s) => openUrl(`http://localhost:${s.http_port}/phpmyadmin`))}>Abrir phpMyAdmin</button>}
+        {status.phpmyadmin && <button className="dv-boton" disabled={!status.apache} onClick={() => api.settings().then((s) => openUrl(`http://localhost:${s.http_port}/phpmyadmin`))}>Abrir phpMyAdmin</button>}
       </Header>
-      {!status.mysql ? <Empty text="Inicia MySQL para ver tus bases de datos." /> : (
+      {!status.mysql ? (
+        <Empty img={ilError} title="MySQL está detenido" text="Inicia MySQL para ver y crear tus bases de datos."
+          action={<button className="dv-boton" disabled={busy === "mysql" || !status.mysql_version}
+            onClick={() => run("mysql", () => api.start("mysql"), "MySQL iniciado", true)}>
+            {busy === "mysql" ? <Cargando /> : <Icon n="iniciar" />}Iniciar MySQL</button>} />
+      ) : (
         <>
           <div className="row create-db">
-            <input placeholder="nombre_base_datos" value={name} onChange={(e) => setName(e.target.value)} />
-            <button className="btn primary" disabled={!name} onClick={() => run("newdb", async () => { await api.createDatabase(name); setName(""); load(); }, "Base de datos creada")}>
-              <Plus size={16} />Crear
+            <input className="dv-entrada" placeholder="nombre_base_datos" aria-label="Nombre de la base de datos" value={name} onChange={(e) => setName(e.target.value)} />
+            <button className="dv-boton" disabled={!name} onClick={() => run("newdb", async () => { await api.createDatabase(name); setName(""); load(); }, "Base de datos creada")}>
+              <Icon n="agregar" />Crear
             </button>
           </div>
-          <div className="db-list">{dbs.map((d) => <div key={d} className="card db"><Database size={16} />{d}</div>)}</div>
+          {dbs.length === 0 && <Empty img={ilListo} title="MySQL está listo" text="Aún no hay bases de datos. Crea la primera arriba." />}
+          <div className="db-list">{dbs.map((d) => <div key={d} className="card db"><Icon n="base-de-datos" /><span className="dv-codigo">{d}</span></div>)}</div>
         </>
       )}
     </>
@@ -384,7 +445,7 @@ function Logs() {
           ))}
         </div>
       </Header>
-      <pre className="log">{text || "Sin registros todavía."}</pre>
+      <pre className="log dv-codigo">{text || "Sin registros todavía."}</pre>
     </>
   );
 }
@@ -400,23 +461,23 @@ function SettingsPage({ settings, run }: { settings: Settings; run: Run }) {
       <Header title="Configuración" sub="Los cambios de dominio o puerto regeneran los sitios automáticamente." />
       <div className="card block form">
         <label>Carpeta de proyectos
-          <div className="row"><input value={s.www_dir} onChange={(e) => setS({ ...s, www_dir: e.target.value })} />
-            <button className="btn ghost" onClick={pick}><FolderOpen size={16} /></button></div>
+          <div className="row"><input className="dv-entrada" value={s.www_dir} onChange={(e) => setS({ ...s, www_dir: e.target.value })} />
+            <button className="dv-boton dv-boton--secundario dv-boton--icono" aria-label="Elegir carpeta" onClick={pick}><Icon n="abrir" /></button></div>
         </label>
         <label>Dominio local
-          <div className="row tld"><span>carpeta.</span><input value={s.tld} onChange={(e) => setS({ ...s, tld: e.target.value })} /></div>
+          <div className="row tld"><span>carpeta.</span><input className="dv-entrada" value={s.tld} onChange={(e) => setS({ ...s, tld: e.target.value })} /></div>
           <small className="muted">Ej: <b>test</b> → mi-proyecto.test. Evita <b>.dev</b> y <b>.app</b>: los navegadores fuerzan HTTPS en ellos.</small>
         </label>
         <div className="grid2">
-          <label>Puerto HTTP<input type="number" value={s.http_port} onChange={(e) => setS({ ...s, http_port: Number(e.target.value) })} /></label>
-          <label>Puerto MySQL<input type="number" value={s.mysql_port} onChange={(e) => setS({ ...s, mysql_port: Number(e.target.value) })} /></label>
+          <label className="dv-campo">Puerto HTTP<input className="dv-entrada dv-codigo" type="number" value={s.http_port} onChange={(e) => setS({ ...s, http_port: Number(e.target.value) })} /></label>
+          <label className="dv-campo">Puerto MySQL<input className="dv-entrada dv-codigo" type="number" value={s.mysql_port} onChange={(e) => setS({ ...s, mysql_port: Number(e.target.value) })} /></label>
         </div>
-        <label className="check"><input type="checkbox" checked={s.auto_sync} onChange={(e) => setS({ ...s, auto_sync: e.target.checked })} />
+        <label className="check"><input className="dv-interruptor" type="checkbox" role="switch" checked={s.auto_sync} onChange={(e) => setS({ ...s, auto_sync: e.target.checked })} />
           Crear los sitios automáticamente cuando aparece una carpeta nueva</label>
-        <label className="check"><input type="checkbox" checked={s.manage_hosts} onChange={(e) => setS({ ...s, manage_hosts: e.target.checked })} />
+        <label className="check"><input className="dv-interruptor" type="checkbox" role="switch" checked={s.manage_hosts} onChange={(e) => setS({ ...s, manage_hosts: e.target.checked })} />
           Gestionar el archivo hosts de Windows (pide permiso de administrador al agregar sitios)</label>
         <div className="row end">
-          <button className="btn primary" onClick={() => run("settings", async () => { await api.saveSettings(s); await api.sync(); }, "Configuración guardada")}>Guardar</button>
+          <button className="dv-boton" onClick={() => run("settings", async () => { await api.saveSettings(s); await api.sync(); }, "Configuración guardada")}>Guardar</button>
         </div>
       </div>
     </>

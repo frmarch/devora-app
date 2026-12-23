@@ -1,0 +1,121 @@
+/* Devora: variables de marca. Tema oscuro por defecto.
+   Tema claro: <html data-tema="claro">. Según el sistema: <html data-tema="sistema">. */
+@font-face { font-family: "Sora"; font-weight: 600; font-display: swap; src: url("fuentes/sora-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "Inter"; font-weight: 400; font-display: swap; src: url("fuentes/inter-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Inter"; font-weight: 500; font-display: swap; src: url("fuentes/inter-latin-500-normal.woff2") format("woff2"); }
+@font-face { font-family: "Inter"; font-weight: 600; font-display: swap; src: url("fuentes/inter-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "JetBrains Mono"; font-weight: 400; font-display: swap; src: url("fuentes/jetbrains-mono-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "JetBrains Mono"; font-weight: 500; font-display: swap; src: url("fuentes/jetbrains-mono-latin-500-normal.woff2") format("woff2"); }
+
+:root {
+  color-scheme: dark;
+  --dv-fondo: #111827;
+  --dv-fondo-hundido: #0C1220;
+  --dv-superficie: #202B40;
+  --dv-superficie-hover: #273248;
+  --dv-borde: #334155;
+  --dv-borde-control: #718096;
+  --dv-texto: #F8FAFC;
+  --dv-texto-2: #CBD5E1;
+  --dv-texto-3: #94A3B8;
+  --dv-accion: #7C3AED;
+  --dv-accion-hover: #6D28D9;
+  --dv-accion-presionado: #5B21B6;
+  --dv-sobre-accion: #FFFFFF;
+  --dv-acento-texto: #A78BFA;
+  --dv-seleccion: #2E2856;
+  --dv-foco: #C4B5FD;
+  --dv-activo: #34D399;
+  --dv-iniciando: #FBBF24;
+  --dv-error: #F87171;
+  --dv-detenido: #94A3B8;
+  --dv-peligro: #DC2626;
+  --dv-error-fondo: #3A1F2B;
+  --dv-aura-nucleo: #F8FAFC;
+  --dv-aura-1: #A78BFA;
+  --dv-aura-2: #5B3FB0;
+  --dv-aura-apagada: #2B3648;
+  --dv-aura-apagada-1: #3B475B;
+  --dv-sombra: 0 12px 32px rgba(0, 0, 0, .45);
+  --dv-radio-s: 6px;
+  --dv-radio-m: 8px;
+  --dv-radio-l: 12px;
+  --dv-esp-1: 4px;
+  --dv-esp-2: 8px;
+  --dv-esp-3: 12px;
+  --dv-esp-4: 16px;
+  --dv-esp-5: 24px;
+  --dv-esp-6: 32px;
+  --dv-esp-7: 48px;
+  --dv-fuente-titulo: "Sora", "Segoe UI", sans-serif;
+  --dv-fuente-ui: "Inter", "Segoe UI", system-ui, sans-serif;
+  --dv-fuente-codigo: "JetBrains Mono", Consolas, monospace;
+  --dv-mov-rapido: 120ms;
+  --dv-mov-normal: 200ms;
+  --dv-mov-aura: 350ms;
+  --dv-curva: cubic-bezier(.2, .8, .2, 1);
+}
+[data-tema="claro"] {
+  color-scheme: light;
+  --dv-fondo: #F8FAFC;
+  --dv-fondo-hundido: #EEF1F6;
+  --dv-superficie: #FFFFFF;
+  --dv-superficie-hover: #F3F1FD;
+  --dv-borde: #E2E8F0;
+  --dv-borde-control: #64748B;
+  --dv-texto: #111827;
+  --dv-texto-2: #334155;
+  --dv-texto-3: #5B6779;
+  --dv-accion: #7C3AED;
+  --dv-accion-hover: #6D28D9;
+  --dv-accion-presionado: #5B21B6;
+  --dv-sobre-accion: #FFFFFF;
+  --dv-acento-texto: #6D28D9;
+  --dv-seleccion: #EDE9FE;
+  --dv-foco: #7C3AED;
+  --dv-activo: #047857;
+  --dv-iniciando: #A34A08;
+  --dv-error: #B91C1C;
+  --dv-detenido: #5B6779;
+  --dv-peligro: #DC2626;
+  --dv-error-fondo: #FEF2F2;
+  --dv-aura-nucleo: #7C3AED;
+  --dv-aura-1: #A78BFA;
+  --dv-aura-2: #DDD6FE;
+  --dv-aura-apagada: #E2E8F0;
+  --dv-aura-apagada-1: #CBD5E1;
+  --dv-sombra: 0 12px 32px rgba(17, 24, 39, .14);
+}
+@media (prefers-color-scheme: light) {
+  [data-tema="sistema"] {
+    color-scheme: light;
+    --dv-fondo: #F8FAFC;
+    --dv-fondo-hundido: #EEF1F6;
+    --dv-superficie: #FFFFFF;
+    --dv-superficie-hover: #F3F1FD;
+    --dv-borde: #E2E8F0;
+    --dv-borde-control: #64748B;
+    --dv-texto: #111827;
+    --dv-texto-2: #334155;
+    --dv-texto-3: #5B6779;
+    --dv-accion: #7C3AED;
+    --dv-accion-hover: #6D28D9;
+    --dv-accion-presionado: #5B21B6;
+    --dv-sobre-accion: #FFFFFF;
+    --dv-acento-texto: #6D28D9;
+    --dv-seleccion: #EDE9FE;
+    --dv-foco: #7C3AED;
+    --dv-activo: #047857;
+    --dv-iniciando: #A34A08;
+    --dv-error: #B91C1C;
+    --dv-detenido: #5B6779;
+    --dv-peligro: #DC2626;
+    --dv-error-fondo: #FEF2F2;
+    --dv-aura-nucleo: #7C3AED;
+    --dv-aura-1: #A78BFA;
+    --dv-aura-2: #DDD6FE;
+    --dv-aura-apagada: #E2E8F0;
+    --dv-aura-apagada-1: #CBD5E1;
+    --dv-sombra: 0 12px 32px rgba(17, 24, 39, .14);
+  }
+}

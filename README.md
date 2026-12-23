@@ -64,3 +64,11 @@ Development needs Node.js 20+, Rust (stable) and the MSVC build tools.
 ## License
 
 MIT
+
+## Brand
+
+The UI follows the official Devora brand kit. Assets live in `src/brand/`:
+
+- `devora-tokens.css` + `devora-componentes.css` (loaded in `src/main.tsx`, `<html data-tema="oscuro">`, `<body class="dv">`), fonts in `fuentes/` (SIL OFL licenses included), `devora-tokens.json`.
+- `sprite.svg` (UI icons), `logo/`, `ilustraciones/` (empty/error states), `animaciones/` (splash and loading).
+- App/installer icons: `src-tauri/icons/` (generated with `npx tauri icon`, `icon.ico` from the kit) and `src-tauri/icons/installer/` (NSIS header/sidebar BMPs).

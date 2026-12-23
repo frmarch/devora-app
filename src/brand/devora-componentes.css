@@ -1,0 +1,113 @@
+/* Devora: componentes base. Cargar después de devora-tokens.css. */
+
+.dv { background: var(--dv-fondo); color: var(--dv-texto); font: 400 15px/1.5 var(--dv-fuente-ui); }
+.dv *, .dv *::before, .dv *::after { box-sizing: border-box; }
+.dv h1, .dv h2, .dv h3 { margin: 0; font-family: var(--dv-fuente-titulo); font-weight: 600; line-height: 1.2; letter-spacing: -0.02em; }
+.dv h1 { font-size: 28px; }
+.dv h2 { font-size: 20px; }
+.dv h3 { font-size: 16px; letter-spacing: -0.01em; }
+.dv a { color: var(--dv-acento-texto); }
+.dv :focus-visible { outline: 2px solid var(--dv-foco); outline-offset: 2px; }
+.dv-codigo { font-family: var(--dv-fuente-codigo); font-size: 14px; }
+.dv-secundario { color: var(--dv-texto-2); }
+
+/* Botones */
+.dv-boton {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  height: 40px; padding: 0 16px; border: 1px solid transparent; border-radius: var(--dv-radio-m);
+  font: 600 15px/1 var(--dv-fuente-ui); white-space: nowrap; cursor: pointer;
+  background: var(--dv-accion); color: var(--dv-sobre-accion);
+  transition: background var(--dv-mov-rapido);
+}
+.dv-boton:hover { background: var(--dv-accion-hover); }
+.dv-boton:active { background: var(--dv-accion-presionado); }
+.dv-boton:disabled { opacity: .5; cursor: not-allowed; }
+.dv-boton svg { width: 20px; height: 20px; flex: none; }
+.dv-boton--secundario { background: transparent; color: var(--dv-texto); border-color: var(--dv-borde-control); }
+.dv-boton--secundario:hover, .dv-boton--secundario:active { background: var(--dv-superficie-hover); }
+.dv-boton--fantasma { background: transparent; color: var(--dv-acento-texto); }
+.dv-boton--fantasma:hover, .dv-boton--fantasma:active { background: var(--dv-seleccion); }
+.dv-boton--peligro, .dv-boton--peligro:hover { background: var(--dv-peligro); color: #fff; }
+.dv-boton--icono { width: 40px; padding: 0; }
+
+/* Estado de un servicio: siempre con texto, nunca solo color */
+.dv-estado { display: inline-flex; align-items: center; gap: 8px; font-weight: 500; color: var(--dv-detenido); }
+.dv-estado::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: currentColor; }
+.dv-estado--activo { color: var(--dv-activo); }
+.dv-estado--iniciando { color: var(--dv-iniciando); }
+.dv-estado--error { color: var(--dv-error); }
+
+/* Fila de servicio */
+.dv-lista { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.dv-fila {
+  display: grid; grid-template-columns: minmax(0, 1.4fr) 80px 110px auto; align-items: center; gap: 16px;
+  min-height: 60px; padding: 8px 10px 8px 18px;
+  background: var(--dv-superficie); border: 1px solid var(--dv-borde); border-radius: var(--dv-radio-l);
+}
+.dv-fila__nombre { font-weight: 600; }
+.dv-fila__nombre .dv-codigo { margin-left: 8px; font-weight: 400; }
+
+/* Campos */
+.dv-campo { display: flex; flex-direction: column; gap: 6px; font-weight: 500; }
+.dv-entrada {
+  height: 40px; padding: 0 12px; border: 1px solid var(--dv-borde-control); border-radius: var(--dv-radio-m);
+  background: var(--dv-superficie); color: var(--dv-texto); font: 400 15px var(--dv-fuente-ui);
+}
+.dv-entrada::placeholder { color: var(--dv-texto-3); opacity: 1; }
+.dv-entrada[aria-invalid="true"] { border-color: var(--dv-error); }
+.dv-ayuda { font-size: 13px; font-weight: 400; color: var(--dv-texto-3); }
+.dv-ayuda--error { color: var(--dv-error); }
+
+/* Interruptor: <input type="checkbox" role="switch" class="dv-interruptor"> */
+.dv-interruptor {
+  appearance: none; position: relative; flex: none; width: 44px; height: 24px; margin: 0; cursor: pointer;
+  border-radius: 12px; background: var(--dv-borde-control); transition: background var(--dv-mov-normal);
+}
+.dv-interruptor::before {
+  content: ""; position: absolute; left: 3px; top: 3px; width: 18px; height: 18px; border-radius: 50%;
+  background: #fff; transition: transform var(--dv-mov-normal) var(--dv-curva);
+}
+.dv-interruptor:checked { background: var(--dv-accion); }
+.dv-interruptor:checked::before { transform: translateX(20px); }
+
+/* Navegación lateral */
+.dv-nav { display: flex; flex-direction: column; gap: 4px; }
+.dv-nav a {
+  display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 12px; border-radius: var(--dv-radio-m);
+  color: var(--dv-texto-2); font-weight: 500; text-decoration: none;
+}
+.dv-nav a:hover { background: var(--dv-superficie-hover); }
+.dv-nav a[aria-current="page"] { background: var(--dv-seleccion); color: var(--dv-texto); font-weight: 600; }
+.dv-nav svg { width: 20px; height: 20px; flex: none; }
+
+/* Aviso */
+.dv-aviso {
+  display: flex; align-items: center; gap: 12px; padding: 12px 12px 12px 16px;
+  border: 1px solid var(--dv-error); border-radius: var(--dv-radio-l); background: var(--dv-error-fondo);
+}
+.dv-aviso svg { width: 22px; height: 22px; flex: none; color: var(--dv-error); }
+.dv-aviso__texto { flex: 1; min-width: 0; }
+
+/* Aura: el logo como indicador. data-aura = activo | iniciando | parcial | detenido | error */
+.dv-aura { width: 61px; height: 80px; flex: none; }
+.dv-aura path { transition: fill var(--dv-mov-aura) var(--dv-curva), stroke var(--dv-mov-aura) var(--dv-curva); }
+.dv-aura .nucleo { fill: var(--dv-aura-nucleo); }
+.dv-aura .anillo-1, .dv-aura .anillo-2 { fill: none; stroke-width: 8; }
+.dv-aura .anillo-1 { stroke: var(--dv-aura-1); }
+.dv-aura .anillo-2 { stroke: var(--dv-aura-2); transition-delay: 180ms; }
+.dv-aura[data-aura="parcial"] .anillo-2, .dv-aura[data-aura="iniciando"] .anillo-2 { stroke: var(--dv-aura-apagada); }
+.dv-aura[data-aura="detenido"] .nucleo { fill: var(--dv-texto-3); }
+.dv-aura[data-aura="detenido"] .anillo-1 { stroke: var(--dv-aura-apagada-1); }
+.dv-aura[data-aura="detenido"] .anillo-2 { stroke: var(--dv-aura-apagada); }
+.dv-aura[data-aura="error"] .anillo-1 { stroke: var(--dv-error); }
+.dv-aura[data-aura="error"] .anillo-2 { stroke: var(--dv-aura-apagada); }
+.dv-aura[data-aura="iniciando"] .anillo-1 { animation: dv-pulso 1s ease-in-out infinite alternate; }
+@keyframes dv-pulso { from { stroke: var(--dv-aura-apagada-1); } }
+
+/* Estado vacío */
+.dv-vacio { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 32px; text-align: center; }
+.dv-vacio img { width: 300px; max-width: 100%; }
+
+@media (prefers-reduced-motion: reduce) {
+  .dv *, .dv *::before, .dv *::after { animation: none !important; transition: none !important; }
+}

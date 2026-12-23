@@ -39,6 +39,13 @@
       "icons/icon.ico"
     ],
     "shortDescription": "Entorno local PHP + MySQL",
-    "license": "MIT"
+    "license": "MIT",
+    "windows": {
+      "nsis": {
+        "headerImage": "icons/installer/cabecera-150x57.bmp",
+        "sidebarImage": "icons/installer/lateral-164x314.bmp",
+        "installerIcon": "icons/installer/devora.ico"
+      }
+    }
   }
 }
