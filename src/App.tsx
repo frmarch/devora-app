@@ -3,7 +3,9 @@ import { listen } from "@tauri-apps/api/event";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { openUrl, openPath } from "@tauri-apps/plugin-opener";
 import sprite from "./brand/sprite.svg?raw";
-import logo from "./brand/logo/devora-horizontal-oscuro.svg";
+import logoOscuro from "./brand/logo/devora-horizontal-oscuro.svg";
+import logoClaro from "./brand/logo/devora-horizontal-claro.svg";
+import { guardarTema, leerTema, type Tema } from "./tema";
 import inicioAnim from "./brand/animaciones/devora-inicio.svg";
 import cargandoAnim from "./brand/animaciones/devora-cargando.svg";
 import ilSinProyectos from "./brand/ilustraciones/sin-proyectos.svg";
@@ -98,7 +100,10 @@ export default function App() {
       <div style={{ display: "none" }} dangerouslySetInnerHTML={{ __html: sprite }} />
       {splash && <div className="splash"><img src={inicioAnim} width={114} height={150} alt="Devora" /></div>}
       <aside className="sidebar">
-        <div className="brand"><img src={logo} height={28} alt="Devora" /></div>
+        <div className="brand">
+          <img className="logo-fondo-oscuro" src={logoOscuro} height={28} alt="Devora" />
+          <img className="logo-fondo-claro" src={logoClaro} height={28} alt="Devora" />
+        </div>
         <nav className="dv-nav" aria-label="Principal">
           {nav.map((n) => (
             <a key={n.id} href={`#${n.id}`} aria-current={page === n.id ? "page" : undefined}
@@ -456,10 +461,19 @@ function SettingsPage({ settings, run }: { settings: Settings; run: Run }) {
     const dir = await openDialog({ directory: true, defaultPath: s.www_dir });
     if (typeof dir === "string") setS({ ...s, www_dir: dir });
   };
+  const [tema, setTema] = useState<Tema>(leerTema);
+  const elegirTema = (t: Tema) => { guardarTema(t); setTema(t); };
   return (
     <>
       <Header title="Configuración" sub="Los cambios de dominio o puerto regeneran los sitios automáticamente." />
       <div className="card block form">
+        <div className="dv-campo">Tema
+          <div className="seg" role="group" aria-label="Tema">
+            {([["oscuro", "Oscuro"], ["claro", "Claro"], ["sistema", "Sistema"]] as const).map(([v, l]) => (
+              <button key={v} className="seg-op" aria-pressed={tema === v} onClick={() => elegirTema(v)}>{l}</button>))}
+          </div>
+          <small className="muted">«Sistema» sigue el tema de Windows y cambia con él.</small>
+        </div>
         <label>Carpeta de proyectos
           <div className="row"><input className="dv-entrada" value={s.www_dir} onChange={(e) => setS({ ...s, www_dir: e.target.value })} />
             <button className="dv-boton dv-boton--secundario dv-boton--icono" aria-label="Elegir carpeta" onClick={pick}><Icon n="abrir" /></button></div>

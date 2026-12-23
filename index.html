@@ -1,8 +1,11 @@
 <!doctype html>
-<html lang="es" data-tema="oscuro">
+<html lang="es" data-tema="sistema">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <script>
+      try { var t = localStorage.getItem("devora-tema"); document.documentElement.dataset.tema = t === "oscuro" || t === "claro" ? t : "sistema"; } catch (e) {}
+    </script>
     <title>Devora</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   </head>

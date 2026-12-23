@@ -83,7 +83,7 @@ code { font-family: var(--dv-fuente-codigo); background: var(--dv-fondo-hundido)
 .form .row .dv-entrada { flex: 1; }
 label.check { flex-direction: row; align-items: center; gap: var(--dv-esp-3); font-weight: 400; }
 
-.modal-bg { position: fixed; inset: 0; background: rgba(12, 18, 32, .75); display: grid; place-items: center; z-index: 10; }
+.modal-bg { position: fixed; inset: 0; background: color-mix(in srgb, var(--dv-fondo) 20%, rgba(8, 12, 24, .7)); display: grid; place-items: center; z-index: 10; }
 .modal { width: 520px; background: var(--dv-superficie); border: 1px solid var(--dv-borde); border-radius: var(--dv-radio-l); padding: var(--dv-esp-5); display: flex; flex-direction: column; gap: var(--dv-esp-4); box-shadow: var(--dv-sombra); }
 .tpl-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--dv-esp-2); }
 .tpl { text-align: left; display: flex; flex-direction: column; gap: 2px; padding: var(--dv-esp-3); border-radius: var(--dv-radio-m); border: 1px solid var(--dv-borde-control); background: transparent; }
@@ -102,3 +102,14 @@ label.check { flex-direction: row; align-items: center; gap: var(--dv-esp-3); fo
 .card p { margin: 4px 0 0; }
 .card .section-head p { margin: 2px 0 0; }
 .form label.check { display: flex; flex-direction: row; align-items: center; }
+
+/* Logo variant by background: -oscuro file is for dark backgrounds, -claro for light ones. */
+[data-tema="oscuro"] .logo-fondo-claro, [data-tema="claro"] .logo-fondo-oscuro { display: none; }
+@media (prefers-color-scheme: light) { [data-tema="sistema"] .logo-fondo-oscuro { display: none; } }
+@media (prefers-color-scheme: dark) { [data-tema="sistema"] .logo-fondo-claro { display: none; } }
+
+.seg { display: inline-flex; gap: 4px; padding: 4px; align-self: flex-start; border: 1px solid var(--dv-borde); border-radius: var(--dv-radio-m); background: var(--dv-fondo-hundido); }
+.seg-op { height: 32px; padding: 0 16px; border-radius: var(--dv-radio-s); color: var(--dv-texto-2); font-weight: 500; }
+.seg-op:hover { background: var(--dv-superficie-hover); }
+.seg-op[aria-pressed="true"] { background: var(--dv-accion); color: var(--dv-sobre-accion); font-weight: 600; }
+.seg-op:focus-visible { outline: 2px solid var(--dv-foco); outline-offset: 2px; }
