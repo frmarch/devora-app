@@ -107,7 +107,16 @@ pub fn content_root(extracted: &Path) -> PathBuf {
     if entries.len() == 1 && entries[0].is_dir() { entries[0].clone() } else { extracted.to_path_buf() }
 }
 
+/// Tauri wrapper: same work as `install_with`, reporting progress as "download-progress" events.
 pub async fn install(app: AppHandle, p: Package) -> Result<(), String> {
+    let (kind, folder) = (p.kind.clone(), if p.folder.is_empty() { p.kind.clone() } else { p.folder.clone() });
+    install_with(p, move |received, total, stage| {
+        let _ = app.emit("download-progress", Progress { folder: &folder, kind: &kind, received, total, stage });
+    }).await
+}
+
+/// Downloads and installs a package; `progress(received, total, stage)` with stage download|extract|done.
+pub async fn install_with(p: Package, progress: impl Fn(u64, u64, &str)) -> Result<(), String> {
     let dest = destination(&p);
     let key = if p.folder.is_empty() { p.kind.clone() } else { p.folder.clone() };
     let tmp = config::tmp_dir();
@@ -130,11 +139,11 @@ pub async fn install(app: AppHandle, p: Package) -> Result<(), String> {
         received += chunk.len() as u64;
         if received - last > 512 * 1024 {
             last = received;
-            let _ = app.emit("download-progress", Progress { folder: &key, kind: &p.kind, received, total, stage: "download" });
+            progress(received, total, "download");
         }
     }
     drop(file);
-    let _ = app.emit("download-progress", Progress { folder: &key, kind: &p.kind, received, total, stage: "extract" });
+    progress(received, total, "extract");
 
     if p.kind == "composer" {
         std::fs::create_dir_all(&dest).map_err(|e| e.to_string())?;
@@ -157,7 +166,7 @@ pub async fn install(app: AppHandle, p: Package) -> Result<(), String> {
         let _ = std::fs::remove_dir_all(&staging);
         let _ = std::fs::remove_file(&archive);
     }
-    let _ = app.emit("download-progress", Progress { folder: &key, kind: &p.kind, received, total, stage: "done" });
+    progress(received, total, "done");
     Ok(())
 }
 
