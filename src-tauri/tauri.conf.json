@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Devora",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "identifier": "dev.devora.app",
   "build": {
     "frontendDist": "../dist",
@@ -27,6 +27,7 @@
   },
   "bundle": {
     "active": true,
+    "createUpdaterArtifacts": true,
     "targets": [
       "nsis",
       "msi"
@@ -45,6 +46,17 @@
         "headerImage": "icons/installer/cabecera-150x57.bmp",
         "sidebarImage": "icons/installer/lateral-164x314.bmp",
         "installerIcon": "icons/installer/devora.ico"
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IENCM0M3NTVDQkNCODM3ODcKUldTSE43aThYSFU4eTJtNXhHemFTNStaajlXeEo5UUhyc2RBMWJTUmladjBwYmdsTUZ5bUo4aFgK",
+      "endpoints": [
+        "https://github.com/frmarch/devora-app/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
       }
     }
   }

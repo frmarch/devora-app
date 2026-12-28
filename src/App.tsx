@@ -13,6 +13,8 @@ import cargandoAnim from "./brand/animaciones/devora-cargando.svg";
 import ilSinProyectos from "./brand/ilustraciones/sin-proyectos.svg";
 import ilError from "./brand/ilustraciones/servicio-con-error.svg";
 import ilListo from "./brand/ilustraciones/todo-listo.svg";
+import { getVersion } from "@tauri-apps/api/app";
+import { useUpdater, type UpdateState } from "./updater";
 import { api, errText, siteUrl, type Installed, type MailAddress, type MailDetail, type MailList, type Package, type Project, type Settings, type Status } from "./api";
 
 type Page = "dashboard" | "projects" | "versions" | "databases" | "mails" | "logs" | "settings";
@@ -55,6 +57,11 @@ export default function App() {
   const [failed, setFailed] = useState(false);
   const [splash, setSplash] = useState(true);
   useEffect(() => { const t = setTimeout(() => setSplash(false), 1500); return () => clearTimeout(t); }, []);
+  const updater = useUpdater();
+  const [bannerOff, setBannerOff] = useState(false);
+  const { search: searchUpdate } = updater;
+  // One silent check once the splash is gone; errors are only shown on a manual check.
+  useEffect(() => { if (!splash) searchUpdate(false); }, [splash, searchUpdate]);
 
   const toast = useCallback((text: string, kind: Toast["kind"] = "ok") => {
     const id = Date.now() + Math.random();
@@ -144,6 +151,9 @@ export default function App() {
       </aside>
 
       <main className="content">
+        {!bannerOff && ["available", "downloading", "installing"].includes(updater.state.phase) && (
+          <UpdateBanner state={updater.state} install={updater.install} dismiss={() => setBannerOff(true)} />
+        )}
         {page === "dashboard" && status && settings && (
           <Dashboard status={status} settings={settings} projects={projects} phpVersions={phpVersions} busy={busy} run={run} go={setPage} starting={starting} failed={failed} />
         )}
@@ -153,7 +163,7 @@ export default function App() {
         {page === "databases" && status && settings && <Databases status={status} settings={settings} projects={projects} run={run} busy={busy} toast={toast} />}
         {page === "mails" && settings && status && <Mails status={status} settings={settings} run={run} busy={busy} go={setPage} />}
         {page === "logs" && <Logs />}
-        {page === "settings" && settings && <SettingsPage settings={settings} run={run} />}
+        {page === "settings" && settings && <SettingsPage settings={settings} run={run} updater={updater} />}
       </main>
 
       <div className="toasts">
@@ -164,6 +174,25 @@ export default function App() {
 }
 
 type Run = (key: string, fn: () => Promise<unknown>, ok?: string, start?: boolean) => Promise<void>;
+
+function UpdateBanner({ state, install, dismiss }: { state: UpdateState; install: () => void; dismiss: () => void }) {
+  const working = state.phase === "downloading" || state.phase === "installing";
+  return (
+    <div className="dv-aviso banner" role="status">
+      <Icon n="descargar" size={22} />
+      <div className="dv-aviso__texto">
+        {state.phase === "available" && <>Hay una versión nueva de Devora (v{state.version}).</>}
+        {state.phase === "downloading" && <>Descargando v{state.version}{state.pct !== null ? ` (${state.pct}%)` : "…"}</>}
+        {state.phase === "installing" && <>Instalando v{state.version}. Devora se reiniciará sola…</>}
+      </div>
+      {state.phase === "available" && <>
+        <button className="dv-boton" onClick={install}>Actualizar ahora</button>
+        <button className="dv-boton dv-boton--fantasma" onClick={dismiss}>Más tarde</button>
+      </>}
+      {working && <Cargando />}
+    </div>
+  );
+}
 
 function Header({ title, sub, children }: { title: string; sub?: string; children?: React.ReactNode }) {
   return (
@@ -651,7 +680,11 @@ function Logs() {
   );
 }
 
-function SettingsPage({ settings, run }: { settings: Settings; run: Run }) {
+function SettingsPage({ settings, run, updater }: { settings: Settings; run: Run; updater: ReturnType<typeof useUpdater> }) {
+  const [version, setVersion] = useState("");
+  useEffect(() => { getVersion().then(setVersion).catch(() => {}); }, []);
+  const u = updater.state;
+  const checking = u.phase === "checking" || u.phase === "downloading" || u.phase === "installing";
   const [s, setS] = useState(settings);
   const pick = async () => {
     const dir = await openDialog({ directory: true, defaultPath: s.www_dir });
@@ -663,6 +696,23 @@ function SettingsPage({ settings, run }: { settings: Settings; run: Run }) {
     <>
       <Header title="Configuración" sub="Los cambios de dominio o puerto regeneran los sitios automáticamente." />
       <div className="card block form">
+        <div className="dv-campo">Actualizaciones
+          <div className="row">
+            <span>Versión instalada: <b className="dv-codigo">{version ? `v${version}` : "…"}</b></span>
+            {u.phase === "available"
+              ? <button className="dv-boton" onClick={updater.install}>Actualizar a v{u.version}</button>
+              : <button className="dv-boton dv-boton--secundario" disabled={checking} onClick={() => updater.search(true)}>
+                {checking ? <Cargando size={16} /> : <Icon n="actualizar" />}Buscar actualizaciones</button>}
+          </div>
+          <small className={u.phase === "error" ? "dv-ayuda dv-ayuda--error" : "muted"} role="status">
+            {u.phase === "checking" && "Buscando actualizaciones…"}
+            {u.phase === "uptodate" && "Devora está al día."}
+            {u.phase === "available" && `Hay una versión nueva disponible: v${u.version}.`}
+            {u.phase === "downloading" && `Descargando v${u.version}${u.pct !== null ? ` (${u.pct}%)` : "…"}`}
+            {u.phase === "installing" && "Instalando… Devora se reiniciará sola."}
+            {u.phase === "error" && `No se pudo buscar o instalar la actualización: ${u.message}`}
+          </small>
+        </div>
         <div className="dv-campo">Tema
           <div className="seg" role="group" aria-label="Tema">
             {([["oscuro", "Oscuro"], ["claro", "Claro"], ["sistema", "Sistema"]] as const).map(([v, l]) => (

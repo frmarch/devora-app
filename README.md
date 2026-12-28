@@ -3,6 +3,12 @@
 Open-source local PHP development environment for Windows, inspired by Laragon, with a modern UI.
 Built with [Tauri 2](https://tauri.app) (Rust core) and React.
 
+## Descargar
+
+Descarga el instalador (`Devora_x.y.z_x64-setup.exe`) desde la página de [Releases](https://github.com/frmarch/devora-app/releases/latest).
+Windows SmartScreen puede avisar porque el instalador no tiene firma de código comercial: pulsa **Más información → Ejecutar de todas formas**.
+Una vez instalada, Devora busca versiones nuevas al abrirse y se actualiza sola (también en *Configuración → Actualizaciones*).
+
 ## Features
 
 - **Start/stop Apache and MySQL** with one click (clean MySQL shutdown via `mysqladmin`).
@@ -87,6 +93,23 @@ npm run tauri build      # installers in src-tauri/target/release/bundle (NSIS .
 ```
 
 Development needs Node.js 20+, Rust (stable) and the MSVC build tools.
+
+## Publicar una versión
+
+Para mantenedores. Las versiones se publican con GitHub Actions (`.github/workflows/release.yml`) al subir una etiqueta `v*`;
+los instaladores se firman con la clave del actualizador y la acción genera `latest.json`, que Devora consulta.
+
+**Una sola vez:** en GitHub → Settings → Secrets and variables → Actions, crea el secreto `TAURI_SIGNING_PRIVATE_KEY`
+con el contenido del archivo de clave privada `C:\Users\Francisco\.devora-signing\devora-updater` (pégalo tú mismo; nunca lo subas al repositorio).
+La clave pública ya está en `src-tauri/tauri.conf.json` (`plugins.updater.pubkey`). Si pierdes la clave privada, las apps instaladas no podrán actualizarse.
+
+**Cada versión:**
+
+```bash
+npm run release -- 0.3.0   # sube la versión en package.json, tauri.conf.json, Cargo.toml y Cargo.lock
+```
+
+El script no ejecuta git: imprime los comandos (`git add -A`, `git commit`, `git tag v0.3.0`, `git push --follow-tags`) para que los ejecutes tú.
 
 ## License
 
