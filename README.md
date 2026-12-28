@@ -7,8 +7,8 @@ Built with [Tauri 2](https://tauri.app) (Rust core) and React.
 
 - **Start/stop Apache and MySQL** with one click (clean MySQL shutdown via `mysqladmin`).
 - **Version manager**: download official builds and switch between them:
-  - PHP — Thread Safe x64 builds from `downloads.php.net/~windows` (loaded through `mod_php`)
-  - Apache — Apache Lounge Win64
+  - PHP — Thread Safe x64 builds from `downloads.php.net/~windows` (run as FastCGI through `mod_fcgid`)
+  - Apache — Apache Lounge Win64 (plus `mod_fcgid`, downloaded automatically the first time Apache starts)
   - MySQL — Community Server 8.0 / 8.4 / 9.4 (`cdn.mysql.com`), one data folder per series
   - phpMyAdmin (auto-login as `root`, available at `http://localhost/phpmyadmin`) and Composer
 - **Automatic virtual hosts**: every folder in the projects root becomes `http://<folder>.<tld>`.
@@ -22,6 +22,12 @@ Built with [Tauri 2](https://tauri.app) (Rust core) and React.
   | Laravel | `artisan` + `public/index.php` | `/public` |
   | Other with `public/index.php` | `public/index.php` | `/public` |
   | WordPress / plain PHP | everything else | project root |
+- **PHP per project**: each project card has a PHP selector (default: the global version). Sites on different PHP versions run at the same time.
+  Devora switches PHP execution to FastCGI (`mod_fcgid` + each version's `php-cgi.exe`, which reads the `php.ini` next to it).
+  Changing a project's PHP rewrites its vhost and restarts Apache. Terminals and Composer opened from a project use its PHP first.
+- **`.htaccess` check**: `php_value` / `php_flag` / `php_admin_value` lines only work with `mod_php`. Devora flags them on the project card;
+  *Convertir a .user.ini* comments them out (`# devora: `) and adds the equivalent `key = value` lines to `<docroot>/.user.ini`
+  (PHP re-reads `.user.ini` every 5 minutes at most).
 - **New project wizard**: blank, WordPress, Bedrock, Laravel (database created automatically when MySQL is running).
 - **Mailpit** (optional, from *Versiones* → Herramientas): captures every email your sites send with `mail()`.
   Devora starts it with the other services (SMTP `127.0.0.1:1025`, UI `127.0.0.1:8025`, ports editable in *Configuración*),
@@ -38,7 +44,7 @@ Internal data lives in `%LOCALAPPDATA%\Devora` (override with the `DEVORA_HOME` 
 
 ```
 %LOCALAPPDATA%\Devora
-├─ bin\php\php-8.4.x\  bin\apache\apache-2.4.x\  bin\mysql\mysql-8.4.x\  bin\phpmyadmin\  bin\composer\
+├─ bin\php\php-8.4.x\  bin\apache\apache-2.4.x\  bin\mod_fcgid\mod_fcgid-2.3.x\  bin\mysql\mysql-8.4.x\  bin\phpmyadmin\  bin\composer\
 ├─ etc\apache\httpd.conf               generated on every Apache start
 ├─ etc\apache\sites-enabled\auto.<host>.conf   one vhost per project
 ├─ etc\ssl\                          local CA (ca\) and site certificate

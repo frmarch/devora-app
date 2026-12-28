@@ -100,6 +100,7 @@ fn all(app: &AppHandle, start: bool) {
         let st = app.state::<AppState>();
         let mailpit = crate::services::mailpit_exe().is_file();
         for name in ["mysql", "apache", "mailpit"].into_iter().filter(|n| *n != "mailpit" || mailpit) {
+            if start && name == "apache" { let _ = tauri::async_runtime::block_on(crate::ensure_fcgid(&app)); }
             let _ = if start { start_inner(&app, &st, name).map(|_| ()) } else { stop_inner(&st, name) };
         }
         refresh(&app);

@@ -136,7 +136,7 @@ pub async fn delete_all(ui_port: u16) -> Result<(), String> {
 
 /// Unread count for the tray tooltip; `None` when Mailpit does not answer.
 pub async fn unread(ui_port: u16) -> Option<u32> {
-    let body = send(client().ok()?.get(api(ui_port, "messages?limit=1"))).await.ok()?;
+    let body = send(client().ok()?.get(api(ui_port, "messages?limit=1")).timeout(std::time::Duration::from_secs(1))).await.ok()?;
     parse_list(&body).ok().map(|l| l.unread)
 }
 
@@ -182,5 +182,16 @@ mod tests {
         let v = serde_json::to_value(parse_list(LIST).unwrap()).unwrap();
         assert_eq!(v["messages"][0]["id"], "6ZbJmKjB5Cw9Qy2xRtNpVa");
         assert_eq!(v["messages"][0]["from"]["address"], "devora@localhost");
+    }
+
+    #[test]
+    fn unread_gives_up_quickly_when_mailpit_hangs() {
+        // Accepts connections but never answers: the tray poll must not wait for the 5 s client timeout.
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        let start = std::time::Instant::now();
+        assert_eq!(tauri::async_runtime::block_on(unread(port)), None);
+        assert!(start.elapsed() < std::time::Duration::from_secs(2), "took {:?}", start.elapsed());
+        drop(l);
     }
 }

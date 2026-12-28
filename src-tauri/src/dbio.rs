@@ -133,6 +133,15 @@ fn drain(mut r: impl Read + Send + 'static) -> std::thread::JoinHandle<String> {
     })
 }
 
+/// Checks that a dump can be read (extension, file, gzip header, exactly one .sql in a .zip) without importing it,
+/// so a bad file is rejected before anything is dropped.
+pub fn validate_source(path: &Path) -> Result<(), String> {
+    with_source(path, |r, _, _| {
+        let mut first = [0u8; 1];
+        r.read(&mut first).map(|_| ()).map_err(|e| format!("El archivo está dañado o incompleto: {e}"))
+    })
+}
+
 /// Creates the target database (utf8mb4); with `empty` it is dropped first so the import starts clean.
 pub fn prepare_db(sv: &services::Services, s: &Settings, db: &str, empty: bool) -> Result<(), String> {
     if empty {
@@ -264,7 +273,7 @@ pub fn replace_urls(s: &Settings, project: &Project, db: &str, from: &str, to: &
         return Err(format!("No se encontró WordPress en {}. ¿Falta ejecutar composer install?", path.display()));
     }
     let php = services::selected("php", &s.php_version).ok_or("Instala PHP primero")?;
-    services::ensure_php_ini(&php, None, s.mail_smtp_port)?;
+    services::ensure_php_ini(&php, None, services::mail_port(s))?;
     // WP-CLI works on the database from the project's own configuration: make sure it is the imported one.
     let project_db = wp(&php, phar, project, &path, &["eval", "echo DB_NAME;"])?;
     let project_db = project_db.lines().last().unwrap_or("").trim();
@@ -395,6 +404,22 @@ mod tests {
         assert_eq!(read_all(&d.join("two.zip")).unwrap_err(), "El .zip contiene varios archivos .sql; deja solo uno.");
         assert_eq!(read_all(&d.join("dump.rar")).unwrap_err(), "Formato no compatible: usa .sql, .sql.gz o .zip.");
         assert!(read_all(&d.join("missing.sql")).unwrap_err().starts_with("No se pudo abrir"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn validate_source_rejects_bad_files_and_accepts_good_ones() {
+        let d = tmp("validate");
+        std::fs::write(d.join("ok.sql"), "SELECT 1;").unwrap();
+        std::fs::write(d.join("ok.sql.gz"), gz("SELECT 1;")).unwrap();
+        std::fs::write(d.join("ok.zip"), zip_of(&[("a.sql", "SELECT 1;")])).unwrap();
+        for ok in ["ok.sql", "ok.sql.gz", "ok.zip"] { assert_eq!(validate_source(&d.join(ok)), Ok(()), "{ok}"); }
+
+        std::fs::write(d.join("bad.sql.gz"), "this is not gzip").unwrap();
+        std::fs::write(d.join("two.zip"), zip_of(&[("a.sql", "1"), ("b.sql", "2")])).unwrap();
+        assert!(validate_source(&d.join("bad.sql.gz")).unwrap_err().starts_with("El archivo está dañado"));
+        assert_eq!(validate_source(&d.join("two.zip")).unwrap_err(), "El .zip contiene varios archivos .sql; deja solo uno.");
+        assert!(validate_source(&d.join("missing.sql")).unwrap_err().starts_with("No se pudo abrir"));
         let _ = std::fs::remove_dir_all(&d);
     }
 }

@@ -1,11 +1,15 @@
 import { invoke } from "@tauri-apps/api/core";
 
 export type ProjectKind = "bedrock" | "laravel" | "wordpress" | "php";
-export interface Project { name: string; host: string; url: string; path: string; docroot: string; kind: ProjectKind }
+export interface Project { name: string; host: string; url: string; path: string; docroot: string; kind: ProjectKind;
+  /** PHP folder the site runs on (own choice or global). */ php: string | null;
+  /** PHP folder chosen for this site only; null = global. */ php_override: string | null;
+  /** php_value/php_flag lines in .htaccess (ignored under FastCGI). */ htaccess_php: number }
 export interface Settings {
   www_dir: string; tld: string; http_port: number; mysql_port: number;
   php_version: string | null; apache_version: string | null; mysql_version: string | null; auto_sync: boolean; manage_hosts: boolean;
   https_enabled: boolean; https_port: number; mail_smtp_port: number; mail_ui_port: number;
+  project_php: Record<string, string>;
 }
 export interface Status {
   apache: boolean; mysql: boolean; php: string | null; apache_version: string | null; mysql_version: string | null;
@@ -48,6 +52,8 @@ export const api = {
   mails: () => invoke<MailList>("list_mails"),
   mail: (id: string) => invoke<MailDetail>("get_mail", { id }),
   deleteAllMails: () => invoke<void>("delete_all_mails"),
+  setProjectPhp: (name: string, folder: string | null) => invoke<void>("set_project_php", { name, folder }),
+  convertHtaccess: (name: string) => invoke<number>("convert_htaccess", { name }),
   createProject: (name: string, template: string) => invoke<void>("create_project", { name, template }),
 };
 
