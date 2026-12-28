@@ -1,5 +1,6 @@
 pub mod config;
 pub mod downloads;
+pub mod htaccess;
 pub mod proc;
 pub mod projects;
 pub mod services;
@@ -78,13 +79,13 @@ fn get_status(state: State<AppState>) -> Status {
 #[tauri::command]
 fn list_projects(state: State<AppState>) -> Vec<projects::Project> {
     let s = state.settings.lock().unwrap().clone();
-    projects::scan(&s.www_dir, &s.tld, s.http_port)
+    projects::scan_with(&s)
 }
 
 /// Regenerates vhosts and hosts entries; restarts Apache when vhosts changed while running.
 fn sync_inner(state: &AppState) -> Res<bool> {
     let s = state.settings.lock().unwrap().clone();
-    let list = projects::scan(&s.www_dir, &s.tld, s.http_port);
+    let list = projects::scan_with(&s);
     let dir = config::etc_dir().join("apache").join("sites-enabled");
     let names: Vec<String> = list.iter().map(|p| p.host.clone()).collect();
     // HTTPS blocks only when the certificate is ready; start_apache reports why it is not.
@@ -113,6 +114,13 @@ fn sync_inner(state: &AppState) -> Res<bool> {
 
 #[tauri::command]
 async fn sync_sites(state: State<'_, AppState>) -> Res<bool> { sync_inner(&state) }
+
+/// PHP runs through mod_fcgid: downloads it (Apache Lounge) the first time Apache is started.
+pub async fn ensure_fcgid(app: &tauri::AppHandle) -> Res<()> {
+    if services::fcgid_module().is_some() { return Ok(()); }
+    downloads::install(app.clone(), downloads::fcgid_package().await?).await?;
+    services::fcgid_module().map(|_| ()).ok_or_else(|| "mod_fcgid se descargó pero no contiene mod_fcgid.so".to_string())
+}
 
 /// Starts a service; `Some(msg)` is a non-fatal warning (Apache running without HTTPS).
 fn start_inner(app: &tauri::AppHandle, state: &AppState, name: &str) -> Res<Option<String>> {
@@ -152,6 +160,7 @@ fn stop_inner(state: &AppState, name: &str) -> Res<()> {
 
 #[tauri::command]
 async fn start_service(app: tauri::AppHandle, state: State<'_, AppState>, name: String) -> Res<Option<String>> {
+    if name == "apache" { ensure_fcgid(&app).await?; }
     start_inner(&app, &state, &name)
 }
 
@@ -207,6 +216,41 @@ async fn set_version(state: State<'_, AppState>, kind: String, folder: String) -
     Ok(())
 }
 
+/// Chooses the PHP of one project (None = global). Rewrites the vhosts and restarts Apache if it is running.
+#[tauri::command]
+async fn set_project_php(state: State<'_, AppState>, name: String, folder: Option<String>) -> Res<()> {
+    let s = {
+        let mut s = state.settings.lock().unwrap();
+        if !projects::scan(&s.www_dir, &s.tld, s.http_port).iter().any(|p| p.name == name) {
+            return Err(format!("No existe el proyecto {name}"));
+        }
+        match folder {
+            Some(f) => {
+                if !config::installed("php").contains(&f) { return Err(format!("{f} no está instalado")); }
+                s.project_php.insert(name, f);
+            }
+            None => { s.project_php.remove(&name); }
+        }
+        config::save(&s)?;
+        s.clone()
+    };
+    // php-cgi needs its php.ini (extensions, limits, CA bundle) before the first request.
+    let ca = services::ensure_ca_bundle();
+    for p in projects::scan_with(&s).iter().filter_map(|p| p.php.as_ref()) {
+        services::ensure_php_ini(&config::bin_dir("php").join(p), ca.as_deref())?;
+    }
+    sync_inner(&state).map(|_| ())
+}
+
+/// Moves php_value/php_flag lines of the project's .htaccess to its .user.ini. Returns how many lines moved.
+#[tauri::command]
+fn convert_htaccess(state: State<AppState>, name: String) -> Res<usize> {
+    let s = state.settings.lock().unwrap().clone();
+    let p = projects::scan(&s.www_dir, &s.tld, s.http_port).into_iter().find(|p| p.name == name)
+        .ok_or_else(|| format!("No existe el proyecto {name}"))?;
+    htaccess::convert_project(&p.docroot)
+}
+
 fn db_name(raw: &str) -> Res<String> {
     let n: String = raw.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' }).collect();
     if n.is_empty() || n.len() > 64 { Err("Nombre de base de datos inválido".into()) } else { Ok(n) }
@@ -230,10 +274,11 @@ async fn list_databases(state: State<'_, AppState>) -> Res<Vec<String>> {
     Ok(out.lines().map(str::trim).filter(|l| !l.is_empty() && !SYSTEM.contains(l)).map(String::from).collect())
 }
 
-/// PATH with the selected PHP, MySQL client and Composer first, for terminals and project creation.
-fn tool_path(s: &Settings) -> std::ffi::OsString {
+/// PATH with the PHP of `project` (the global one when None or not overridden), the MySQL client and Composer first,
+/// for terminals and project creation.
+fn tool_path(s: &Settings, project: Option<&str>) -> std::ffi::OsString {
     let mut dirs: Vec<PathBuf> = Vec::new();
-    if let Some(p) = services::selected("php", &s.php_version) { dirs.push(p); }
+    if let Some(p) = projects::php_dir_for(s, project) { dirs.push(p); }
     if let Some(m) = services::selected("mysql", &s.mysql_version) { dirs.push(m.join("bin")); }
     dirs.push(config::bin_dir("composer"));
     let current = std::env::var_os("PATH").unwrap_or_default();
@@ -244,9 +289,10 @@ fn tool_path(s: &Settings) -> std::ffi::OsString {
 fn open_terminal(state: State<AppState>, path: Option<PathBuf>) -> Res<()> {
     let s = state.settings.lock().unwrap().clone();
     let cwd = path.unwrap_or(s.www_dir.clone());
+    let project = cwd.parent().filter(|p| *p == s.www_dir.as_path()).and_then(|_| cwd.file_name()).map(|n| n.to_string_lossy().to_string());
     std::process::Command::new("cmd")
         .args(["/C", "start", "Devora", "cmd", "/K", "echo Devora terminal: php, mysql y composer disponibles"])
-        .current_dir(cwd).env("PATH", tool_path(&s)).spawn().map_err(|e| e.to_string())?;
+        .current_dir(cwd).env("PATH", tool_path(&s, project.as_deref())).spawn().map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -301,13 +347,13 @@ async fn create_project(app: tauri::AppHandle, state: State<'_, AppState>, name:
             std::fs::rename(downloads::destination(&pkg), &dir).map_err(|e| e.to_string())?;
         }
         "bedrock" | "laravel" => {
-            let php = services::selected("php", &s.php_version).ok_or("Instala PHP primero")?;
+            let php = projects::php_dir_for(&s, Some(&label)).ok_or("Instala PHP primero")?;
             let phar = config::bin_dir("composer").join("composer.phar");
             if !phar.is_file() { return Err("Instala Composer primero (sección Versiones)".into()); }
             let pkg = if template == "bedrock" { "roots/bedrock" } else { "laravel/laravel" };
             let out = proc::command(php.join("php.exe")).arg(&phar)
                 .args(["create-project", pkg, &label, "--no-interaction", "--prefer-dist"])
-                .current_dir(&s.www_dir).env("PATH", tool_path(&s)).output().map_err(|e| e.to_string())?;
+                .current_dir(&s.www_dir).env("PATH", tool_path(&s, Some(&label))).output().map_err(|e| e.to_string())?;
             if !out.status.success() {
                 return Err(format!("Composer falló:\n{}", String::from_utf8_lossy(&out.stderr)));
             }
@@ -355,7 +401,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_settings, save_settings, get_status, list_projects, sync_sites, start_service, stop_service,
             installed_versions, available_versions, install_package, set_version, create_database,
-            list_databases, open_terminal, read_log, clear_log, create_project
+            list_databases, open_terminal, read_log, clear_log, create_project, set_project_php, convert_htaccess
         ])
         .build(tauri::generate_context!())
         .expect("error while building Devora")

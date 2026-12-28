@@ -1,5 +1,6 @@
 //! Persistent settings and the on-disk layout under the base directory.
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 /// Internal data (binaries, configs, MySQL data, logs) in %LOCALAPPDATA%\Devora; DEVORA_HOME overrides it (tests).
@@ -35,6 +36,8 @@ pub struct Settings {
     pub manage_hosts: bool,
     pub https_enabled: bool,
     pub https_port: u16,
+    /// Project folder name -> PHP folder (bin/php/<folder>). Projects without an entry use `php_version`.
+    pub project_php: HashMap<String, String>,
 }
 
 impl Default for Settings {
@@ -51,6 +54,7 @@ impl Default for Settings {
             manage_hosts: true,
             https_enabled: true,
             https_port: 443,
+            project_php: HashMap::new(),
         }
     }
 }
@@ -96,5 +100,14 @@ mod tests {
         assert_eq!((s.tld.as_str(), s.http_port), ("dev", 8080));
         assert!(s.https_enabled);
         assert_eq!(s.https_port, 443);
+        assert!(s.project_php.is_empty());
+    }
+
+    #[test]
+    fn project_php_round_trips_and_old_config_loads() {
+        let s: Settings = serde_json::from_str(r#"{"tld":"test","project_php":{"vimac":"php-8.3.20"}}"#).unwrap();
+        assert_eq!(s.project_php.get("vimac").map(String::as_str), Some("php-8.3.20"));
+        let back: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(back.project_php, s.project_php);
     }
 }

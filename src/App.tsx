@@ -47,6 +47,7 @@ export default function App() {
   const [status, setStatus] = useState<Status | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
+  const [phpVersions, setPhpVersions] = useState<string[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [starting, setStarting] = useState(false);
@@ -61,8 +62,8 @@ export default function App() {
   }, []);
 
   const refresh = useCallback(async () => {
-    const [st, se, pr] = await Promise.all([api.status(), api.settings(), api.projects()]);
-    setStatus(st); setSettings(se); setProjects(pr);
+    const [st, se, pr, ins] = await Promise.all([api.status(), api.settings(), api.projects(), api.installed()]);
+    setStatus(st); setSettings(se); setProjects(pr); setPhpVersions(ins.php);
   }, []);
 
   const run = useCallback(async (key: string, fn: () => Promise<unknown>, ok?: string, start = false) => {
@@ -136,10 +137,10 @@ export default function App() {
 
       <main className="content">
         {page === "dashboard" && status && settings && (
-          <Dashboard status={status} settings={settings} projects={projects} busy={busy} run={run} go={setPage} starting={starting} failed={failed} />
+          <Dashboard status={status} settings={settings} projects={projects} phpVersions={phpVersions} busy={busy} run={run} go={setPage} starting={starting} failed={failed} />
         )}
         {page === "dashboard" && !(status && settings) && <div className="center"><Cargando size={40} /></div>}
-        {page === "projects" && settings && <Projects projects={projects} settings={settings} status={status} run={run} busy={busy} toast={toast} />}
+        {page === "projects" && settings && <Projects projects={projects} phpVersions={phpVersions} settings={settings} status={status} run={run} busy={busy} toast={toast} />}
         {page === "versions" && status && <Versions status={status} run={run} toast={toast} />}
         {page === "databases" && status && <Databases status={status} run={run} busy={busy} />}
         {page === "logs" && <Logs />}
@@ -187,8 +188,8 @@ function ServiceRow({ name, label, version, port, on, busy, run, state, extra }:
   );
 }
 
-function Dashboard({ status, settings, projects, busy, run, go, starting, failed }: {
-  status: Status; settings: Settings; projects: Project[]; busy: string | null; run: Run; go: (p: Page) => void; starting: boolean; failed: boolean;
+function Dashboard({ status, settings, projects, phpVersions, busy, run, go, starting, failed }: {
+  status: Status; settings: Settings; projects: Project[]; phpVersions: string[]; busy: string | null; run: Run; go: (p: Page) => void; starting: boolean; failed: boolean;
 }) {
   const missing = !status.apache_version || !status.php || !status.mysql_version;
   const st = (name: string, on: boolean): SvcState =>
@@ -222,7 +223,7 @@ function Dashboard({ status, settings, projects, busy, run, go, starting, failed
       </ul>
       <div className="section-head"><h2>Proyectos recientes</h2><button className="dv-boton dv-boton--fantasma" onClick={() => go("projects")}>Ver todos</button></div>
       <div className="project-grid">
-        {projects.slice(0, 6).map((p) => <ProjectCard key={p.path} p={p} settings={settings} status={status} run={run} busy={busy} />)}
+        {projects.slice(0, 6).map((p) => <ProjectCard key={p.path} p={p} settings={settings} status={status} run={run} busy={busy} phpVersions={phpVersions} />)}
       </div>
       {projects.length === 0 && (
         <Empty img={ilSinProyectos} title="Aún no tienes proyectos"
@@ -241,7 +242,16 @@ function Empty({ img, title, text, action }: { img: string; title: string; text:
   );
 }
 
-function ProjectCard({ p, settings, status, run, busy }: { p: Project; settings: Settings; status: Status | null; run: Run; busy: string | null }) {
+const phpLabel = (folder: string) => folder.replace(/^php-/, "PHP ");
+
+function ProjectCard({ p, settings, status, run, busy, phpVersions }: { p: Project; settings: Settings; status: Status | null; run: Run; busy: string | null; phpVersions: string[] }) {
+  const convertir = async () => {
+    const ok = await ask(
+      `Se comentarán ${p.htaccess_php} línea(s) php_value/php_flag del .htaccess de ${p.name} (con el prefijo «# devora: ») y se agregarán a .user.ini. Apache con FastCGI ignora esas líneas en .htaccess. ¿Convertir?`,
+      { title: "Convertir a .user.ini", kind: "warning", okLabel: "Convertir", cancelLabel: "Cancelar" });
+    if (ok) run(`ht-${p.name}`, () => api.convertHtaccess(p.name), "Convertido a .user.ini (los cambios pueden tardar unos minutos en aplicarse)");
+  };
+  const globalPhp = status?.php;
   const docrootRel = p.docroot.length > p.path.length ? p.docroot.slice(p.path.length).replace(/\\/g, "/") : "/";
   return (
     <div className="card project">
@@ -254,6 +264,20 @@ function ProjectCard({ p, settings, status, run, busy }: { p: Project; settings:
         <span className={`tag k-${p.kind}`}>{KIND_LABEL[p.kind]}</span>
       </div>
       <p className="muted small">Sirve desde <code>{docrootRel}</code></p>
+      <label className="muted small row">PHP
+        <select className="dv-entrada" aria-label={`Versión de PHP de ${p.name}`} value={p.php_override ?? ""} disabled={busy === `php-${p.name}` || phpVersions.length === 0}
+          onChange={(e) => run(`php-${p.name}`, () => api.setProjectPhp(p.name, e.target.value || null), `${p.name} ahora usa ${e.target.value ? phpLabel(e.target.value) : "la versión global"}`)}>
+          <option value="">Global{globalPhp ? ` (${phpLabel(globalPhp)})` : ""}</option>
+          {phpVersions.map((v) => <option key={v} value={v}>{phpLabel(v)}</option>)}
+        </select>
+        {busy === `php-${p.name}` && <Cargando size={16} />}
+      </label>
+      {p.htaccess_php > 0 && (
+        <div className="dv-aviso row">
+          <Icon n="alerta" size={16} /><span className="small">php_value en .htaccess</span>
+          <button className="dv-boton dv-boton--secundario sm" disabled={busy === `ht-${p.name}`} onClick={convertir}>Convertir a .user.ini</button>
+        </div>
+      )}
       <div className="row">
         <button className="dv-boton dv-boton--secundario sm" disabled={!status?.apache} onClick={() => openUrl(siteUrl(p, settings))}><Icon n="navegador" />Abrir</button>
         <button className="dv-boton dv-boton--secundario sm" title="Abrir en el explorador" onClick={() => openPath(p.path)}><Icon n="abrir" />Carpeta</button>
@@ -267,8 +291,8 @@ function ProjectCard({ p, settings, status, run, busy }: { p: Project; settings:
   );
 }
 
-function Projects({ projects, settings, status, run, busy, toast }: {
-  projects: Project[]; settings: Settings; status: Status | null; run: Run; busy: string | null; toast: (t: string, k?: "ok" | "err") => void;
+function Projects({ projects, phpVersions, settings, status, run, busy, toast }: {
+  projects: Project[]; phpVersions: string[]; settings: Settings; status: Status | null; run: Run; busy: string | null; toast: (t: string, k?: "ok" | "err") => void;
 }) {
   const [q, setQ] = useState("");
   const [showNew, setShowNew] = useState(false);
@@ -284,7 +308,7 @@ function Projects({ projects, settings, status, run, busy, toast }: {
       </Header>
       <div className="search"><Icon n="buscar" /><input className="dv-entrada" placeholder="Buscar proyecto…" aria-label="Buscar proyecto" value={q} onChange={(e) => setQ(e.target.value)} /></div>
       <div className="project-grid">
-        {list.map((p) => <ProjectCard key={p.path} p={p} settings={settings} status={status} run={run} busy={busy} />)}
+        {list.map((p) => <ProjectCard key={p.path} p={p} settings={settings} status={status} run={run} busy={busy} phpVersions={phpVersions} />)}
       </div>
       {list.length === 0 && (projects.length === 0
         ? <Empty img={ilSinProyectos} title="Aún no tienes proyectos" text={`Crea el primero y Devora le asigna su dirección .${settings.tld}.`}

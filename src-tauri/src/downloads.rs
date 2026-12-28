@@ -24,7 +24,7 @@ fn client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder().user_agent(UA).build().map_err(|e| e.to_string())
 }
 
-/// PHP thread-safe x64 builds (required by Apache's mod_php), from the official releases.json.
+/// PHP thread-safe x64 builds (php-cgi.exe runs them through mod_fcgid), from the official releases.json.
 pub fn parse_php_releases(json: &str) -> Vec<Package> {
     let v: serde_json::Value = serde_json::from_str(json).unwrap_or_default();
     let mut out = Vec::new();
@@ -65,6 +65,28 @@ pub fn parse_apache_lounge(html: &str) -> Vec<Package> {
     out
 }
 
+/// mod_fcgid for Win64 (Apache Lounge). Newest Visual Studio build first; it provides FastCGI so each site can run its own PHP.
+pub fn parse_mod_fcgid(html: &str) -> Vec<Package> {
+    let re = regex::Regex::new(r#"href="(/download/VS(\d+)/modules/mod_fcgid-(\d+\.\d+\.\d+)-win64-VS\d+\.zip)""#).unwrap();
+    let mut found: Vec<(u32, Package)> = re.captures_iter(html).map(|c| (c[2].parse().unwrap_or(0), Package {
+        kind: "mod_fcgid".into(),
+        version: c[3].to_string(),
+        folder: format!("mod_fcgid-{}", &c[3]),
+        url: format!("https://www.apachelounge.com{}", &c[1]),
+        size: None,
+    })).collect();
+    found.sort_by(|a, b| b.0.cmp(&a.0));
+    found.into_iter().map(|(_, p)| p).collect()
+}
+
+/// The mod_fcgid build to install when none is present.
+pub async fn fcgid_package() -> Result<Package, String> {
+    let html = client()?.get("https://www.apachelounge.com/download/").send().await
+        .map_err(|e| format!("No se pudo consultar mod_fcgid: {e}"))?
+        .text().await.map_err(|e| e.to_string())?;
+    parse_mod_fcgid(&html).into_iter().next().ok_or_else(|| "No se encontró mod_fcgid para Win64 en Apache Lounge".to_string())
+}
+
 fn mysql_catalog() -> Vec<Package> {
     [("9.4", "9.4.0"), ("8.4", "8.4.6"), ("8.0", "8.0.43")].iter().map(|(series, v)| Package {
         kind: "mysql".into(),
@@ -83,7 +105,9 @@ pub async fn catalog() -> Result<Vec<Package>, String> {
         Err(e) => return Err(format!("No se pudo consultar las versiones de PHP: {e}")),
     }
     if let Ok(r) = c.get("https://www.apachelounge.com/download/").send().await {
-        all.extend(parse_apache_lounge(&r.text().await.unwrap_or_default()));
+        let html = r.text().await.unwrap_or_default();
+        all.extend(parse_apache_lounge(&html));
+        all.extend(parse_mod_fcgid(&html));
     }
     all.extend(mysql_catalog());
     all.push(Package { kind: "phpmyadmin".into(), version: "latest".into(), folder: String::new(),
@@ -192,6 +216,22 @@ mod tests {
         assert_eq!(p.len(), 1);
         assert_eq!(p[0].version, "2.4.72");
         assert_eq!(p[0].url, "https://www.apachelounge.com/download/VS18/binaries/httpd-2.4.72-261209-Win64-VS18.zip");
+    }
+
+    #[test]
+    fn mod_fcgid_win64_newest_build_first() {
+        let html = r#"<a href="/download/VS17/modules/mod_fcgid-2.3.10-win64-VS17.zip">a</a>
+            <a href="/download/VS18/modules/mod_fcgid-2.3.10-win32-VS18.zip">b</a>
+            <a href="/download/VS18/modules/mod_fcgid-2.3.10-win64-VS18.zip">c</a>
+            <a href="/download/VS18/modules/mod_fcgid-2.3.10-win64-VS18.zip.asc">d</a>"#;
+        let p = parse_mod_fcgid(html);
+        assert_eq!(p.len(), 2);
+        assert_eq!(p[0].kind, "mod_fcgid");
+        assert_eq!(p[0].version, "2.3.10");
+        assert_eq!(p[0].folder, "mod_fcgid-2.3.10");
+        assert_eq!(p[0].url, "https://www.apachelounge.com/download/VS18/modules/mod_fcgid-2.3.10-win64-VS18.zip");
+        assert!(p[1].url.contains("/VS17/"));
+        assert!(parse_mod_fcgid("<html>nothing</html>").is_empty());
     }
 
     #[test]

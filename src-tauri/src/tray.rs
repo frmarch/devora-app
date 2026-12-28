@@ -90,6 +90,7 @@ fn all(app: &AppHandle, start: bool) {
     std::thread::spawn(move || {
         let st = app.state::<AppState>();
         for name in ["mysql", "apache"] {
+            if start && name == "apache" { let _ = tauri::async_runtime::block_on(crate::ensure_fcgid(&app)); }
             let _ = if start { start_inner(&app, &st, name).map(|_| ()) } else { stop_inner(&st, name) };
         }
         refresh(&app);
