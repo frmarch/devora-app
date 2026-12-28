@@ -86,7 +86,7 @@ fn sync_inner(state: &AppState) -> Res<bool> {
     let list = projects::scan(&s.www_dir, &s.tld, s.http_port);
     let dir = config::etc_dir().join("apache").join("sites-enabled");
     let changed = sites::write_vhosts(&dir, &list, s.http_port).map_err(|e| e.to_string())?;
-    let hosts: Vec<String> = list.iter().map(|p| p.host.clone()).collect();
+    let hosts = sites::host_entries(&list.iter().map(|p| p.host.clone()).collect::<Vec<_>>());
     let mut last = state.last_hosts.lock().unwrap();
     if s.manage_hosts && *last != hosts {
         sites::apply_hosts(&hosts)?;

@@ -56,6 +56,12 @@ pub fn merge_hosts(current: &str, hosts: &[String]) -> String {
     out
 }
 
+/// Hosts-file names for each site: the site and its www. alias. The vhost already answers *.<host>, but the
+/// hosts file has no wildcards, so sites whose WordPress URL is www.<host> need the alias listed explicitly.
+pub fn host_entries(hosts: &[String]) -> Vec<String> {
+    hosts.iter().flat_map(|h| [h.clone(), format!("www.{h}")]).collect()
+}
+
 pub fn hosts_path() -> PathBuf {
     let root = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
     root.join(r"System32\drivers\etc\hosts")
@@ -161,6 +167,11 @@ mod tests {
         assert!(ok);
         assert_eq!(std::fs::read_to_string(&dst).unwrap(), "127.0.0.1 a.test # devora\r\n");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn host_entries_include_www_alias() {
+        assert_eq!(host_entries(&["vimac.test".to_string()]), vec!["vimac.test", "www.vimac.test"]);
     }
 
     #[test]
