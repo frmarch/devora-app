@@ -23,6 +23,11 @@ Built with [Tauri 2](https://tauri.app) (Rust core) and React.
   | Other with `public/index.php` | `public/index.php` | `/public` |
   | WordPress / plain PHP | everything else | project root |
 - **New project wizard**: blank, WordPress, Bedrock, Laravel (database created automatically when MySQL is running).
+- **Mailpit** (optional, from *Versiones* → Herramientas): captures every email your sites send with `mail()`.
+  Devora starts it with the other services (SMTP `127.0.0.1:1025`, UI `127.0.0.1:8025`, ports editable in *Configuración*),
+  points `SMTP`, `smtp_port` and `sendmail_from` in PHP's `php.ini` at it, and shows the inbox in the **Correos** page
+  (HTML / text / headers, attachments, *Vaciar bandeja*). The tray tooltip shows the unread count.
+  Plugins that send through their own SMTP (WP Mail SMTP, Brevo…) bypass it and keep sending real emails.
 - Databases page, per-project "create database", terminal with `php`/`mysql`/`composer` on `PATH`, live logs.
 
 ## How it works
@@ -38,6 +43,7 @@ Internal data lives in `%LOCALAPPDATA%\Devora` (override with the `DEVORA_HOME` 
 ├─ etc\ssl\                          local CA (ca\) and site certificate
 ├─ etc\mysql\my.ini
 ├─ data\mysql-8.4\                     MySQL data
+├─ data\mailpit.db  bin\mailpit\        Mailpit inbox and binary
 ├─ logs\  tmp\  config.json
 ```
 

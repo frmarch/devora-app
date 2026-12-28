@@ -102,7 +102,7 @@ pub fn tune_php_ini(ini: &str, php_dir: &Path) -> String {
         .join("\r\n")
 }
 
-pub fn ensure_php_ini(php: &Path, ca_bundle: Option<&Path>) -> Result<(), String> {
+pub fn ensure_php_ini(php: &Path, ca_bundle: Option<&Path>, mail_smtp_port: u16) -> Result<(), String> {
     let ini = php.join("php.ini");
     if !ini.is_file() {
         let src = ["php.ini-development", "php.ini-production"].iter().map(|n| php.join(n)).find(|p| p.is_file())
@@ -110,13 +110,15 @@ pub fn ensure_php_ini(php: &Path, ca_bundle: Option<&Path>) -> Result<(), String
         let base = std::fs::read_to_string(src).map_err(|e| e.to_string())?;
         std::fs::write(&ini, tune_php_ini(&base, php)).map_err(|e| e.to_string())?;
     }
-    // Also applied to existing php.ini files, so installs made before this fix get HTTPS working too.
-    if let Some(ca) = ca_bundle {
-        let cur = std::fs::read_to_string(&ini).map_err(|e| e.to_string())?;
-        let next = set_ca_bundle(&cur, ca);
-        if next != cur {
-            std::fs::write(&ini, next).map_err(|e| e.to_string())?;
-        }
+    // Also applied to existing php.ini files, so installs made before these fixes get HTTPS and Mailpit working too.
+    let cur = std::fs::read_to_string(&ini).map_err(|e| e.to_string())?;
+    let mut next = match ca_bundle {
+        Some(ca) => set_ca_bundle(&cur, ca),
+        None => cur.clone(),
+    };
+    next = set_mail_ini(&next, mail_smtp_port);
+    if next != cur {
+        std::fs::write(&ini, next).map_err(|e| e.to_string())?;
     }
     Ok(())
 }
@@ -139,6 +141,27 @@ pub fn set_ca_bundle(ini: &str, ca: &Path) -> String {
         })
         .collect::<Vec<_>>()
         .join(eol)
+}
+
+/// Routes PHP's mail() to Mailpit (Windows PHP sends through the SMTP directives).
+pub fn set_mail_ini(ini: &str, smtp_port: u16) -> String {
+    let eol = if ini.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut lines: Vec<String> = ini.lines().map(String::from).collect();
+    for (key, value) in [("SMTP", "127.0.0.1".to_string()), ("smtp_port", smtp_port.to_string()), ("sendmail_from", "devora@localhost".to_string())] {
+        // `key =` at the start of the line, optionally commented out with ';'.
+        let is_key = |l: &str, commented: bool| {
+            let t = l.trim_start();
+            let t = if commented { t.strip_prefix(';').map(str::trim_start) } else { Some(t) };
+            t.and_then(|t| t.strip_prefix(key)).is_some_and(|r| r.trim_start().starts_with('='))
+        };
+        let at = lines.iter().position(|l| is_key(l, false)).or_else(|| lines.iter().position(|l| is_key(l, true)));
+        let line = format!("{key} = {value}");
+        match at {
+            Some(i) => lines[i] = line,
+            None => lines.push(line),
+        }
+    }
+    lines.join(eol)
 }
 
 /// Exports the Windows trusted root certificates to etc/ssl/ca-bundle.crt (refreshed weekly), so PHP trusts
@@ -205,6 +228,7 @@ fn tail(path: &Path, n: usize) -> String {
 pub struct Services {
     pub apache: Option<Child>,
     pub mysql: Option<Child>,
+    pub mailpit: Option<Child>,
 }
 
 fn alive(c: &mut Option<Child>) -> bool {
@@ -217,6 +241,9 @@ fn alive(c: &mut Option<Child>) -> bool {
     }
 }
 
+/// Mailpit is a single install (bin/mailpit/mailpit.exe), not versioned like PHP/Apache/MySQL.
+pub fn mailpit_exe() -> PathBuf { config::bin_dir("mailpit").join("mailpit.exe") }
+
 pub fn selected(kind: &str, chosen: &Option<String>) -> Option<PathBuf> {
     let installed = config::installed(kind);
     let name = chosen.clone().filter(|c| installed.contains(c)).or_else(|| installed.first().cloned())?;
@@ -226,13 +253,46 @@ pub fn selected(kind: &str, chosen: &Option<String>) -> Option<PathBuf> {
 impl Services {
     pub fn apache_running(&mut self) -> bool { alive(&mut self.apache) }
     pub fn mysql_running(&mut self) -> bool { alive(&mut self.mysql) }
+    pub fn mailpit_running(&mut self) -> bool { alive(&mut self.mailpit) }
+
+    /// Starts Mailpit (SMTP sink + web UI) with its inbox stored in data/mailpit.db.
+    pub fn start_mailpit(&mut self, s: &Settings) -> Result<(), String> {
+        if self.mailpit_running() { return Ok(()); }
+        let exe = mailpit_exe();
+        if !exe.is_file() {
+            return Err("Mailpit no está instalado. Descárgalo en la sección Versiones.".into());
+        }
+        for (port, what) in [(s.mail_smtp_port, "SMTP"), (s.mail_ui_port, "de la interfaz")] {
+            if !port_free(port) {
+                return Err(format!("El puerto {what} {port} de Mailpit está ocupado por otro programa (¿Mailpit o MailHog ya en ejecución?). Ciérralo o cambia el puerto en Configuración."));
+            }
+        }
+        std::fs::create_dir_all(config::logs_dir()).map_err(|e| e.to_string())?;
+        let log_path = config::logs_dir().join("mailpit.log");
+        let log = std::fs::File::create(&log_path).map_err(|e| e.to_string())?;
+        let log_err = log.try_clone().map_err(|e| e.to_string())?;
+        let child = proc::command(&exe)
+            .args(["--smtp", &format!("127.0.0.1:{}", s.mail_smtp_port), "--listen", &format!("127.0.0.1:{}", s.mail_ui_port), "--database"])
+            .arg(config::data_dir().join("mailpit.db"))
+            .stdout(Stdio::from(log)).stderr(Stdio::from(log_err)).spawn().map_err(|e| e.to_string())?;
+        self.mailpit = Some(child);
+        std::thread::sleep(std::time::Duration::from_millis(800));
+        if !self.mailpit_running() {
+            return Err(format!("Mailpit se detuvo al iniciar:\n{}", tail(&log_path, 10)));
+        }
+        Ok(())
+    }
+
+    pub fn stop_mailpit(&mut self) {
+        if let Some(c) = self.mailpit.take() { proc::kill_tree(c.id()); }
+    }
 
     /// Starts Apache. `Ok(Some(msg))` means it is running but HTTPS could not be fully set up (HTTP still works).
     pub fn start_apache(&mut self, s: &Settings) -> Result<Option<String>, String> {
         if self.apache_running() { return Ok(None); }
         let apache = selected("apache", &s.apache_version).ok_or("Apache no está instalado. Descárgalo en la sección Versiones.")?;
         let php = selected("php", &s.php_version);
-        if let Some(php) = &php { ensure_php_ini(php, ensure_ca_bundle().as_deref())?; }
+        if let Some(php) = &php { ensure_php_ini(php, ensure_ca_bundle().as_deref(), s.mail_smtp_port)?; }
         let pma = Some(config::bin_dir("phpmyadmin")).filter(|p| p.join("index.php").is_file());
         if let Some(pma) = &pma {
             let cfg = pma.join("config.inc.php");
@@ -389,6 +449,29 @@ mod tests {
         let out = set_ca_bundle(ini, Path::new(r"C:\D\etc\ssl\ca-bundle.crt"));
         assert_eq!(out, "curl.cainfo = \"C:/D/etc/ssl/ca-bundle.crt\"\r\nopenssl.cafile = \"C:/D/etc/ssl/ca-bundle.crt\"\r\nmemory_limit = 512M");
         assert_eq!(set_ca_bundle(&out, Path::new(r"C:\D\etc\ssl\ca-bundle.crt")), out);
+    }
+
+    const MAIL_INI: &str = "[mail function]\r\n; For Win32 only.\r\n; https://php.net/smtp\r\nSMTP = localhost\r\n; https://php.net/smtp-port\r\nsmtp_port = 25\r\n\r\n; For Win32 only.\r\n;sendmail_from = me@example.com\r\n\r\n;sendmail_path =\r\nmemory_limit = 512M";
+
+    #[test]
+    fn mail_ini_points_php_at_mailpit() {
+        let out = set_mail_ini(MAIL_INI, 1025);
+        assert_eq!(out, "[mail function]\r\n; For Win32 only.\r\n; https://php.net/smtp\r\nSMTP = 127.0.0.1\r\n; https://php.net/smtp-port\r\nsmtp_port = 1025\r\n\r\n; For Win32 only.\r\nsendmail_from = devora@localhost\r\n\r\n;sendmail_path =\r\nmemory_limit = 512M");
+    }
+
+    #[test]
+    fn mail_ini_is_idempotent_and_follows_port_changes() {
+        let once = set_mail_ini(MAIL_INI, 1025);
+        assert_eq!(set_mail_ini(&once, 1025), once);
+        let moved = set_mail_ini(&once, 2525);
+        assert!(moved.contains("\r\nsmtp_port = 2525\r\n") && !moved.contains("1025"));
+    }
+
+    #[test]
+    fn mail_ini_appends_missing_directives_once() {
+        let out = set_mail_ini("memory_limit = 512M\n", 1025);
+        assert_eq!(out, "memory_limit = 512M\nSMTP = 127.0.0.1\nsmtp_port = 1025\nsendmail_from = devora@localhost");
+        assert_eq!(set_mail_ini(&out, 1025), out);
     }
 
     #[test]

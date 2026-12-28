@@ -116,3 +116,20 @@ label.check { flex-direction: row; align-items: center; gap: var(--dv-esp-3); fo
 .seg-op:hover { background: var(--dv-superficie-hover); }
 .seg-op[aria-pressed="true"] { background: var(--dv-accion); color: var(--dv-sobre-accion); font-weight: 600; }
 .seg-op:focus-visible { outline: 2px solid var(--dv-foco); outline-offset: 2px; }
+
+.mail-layout { display: grid; grid-template-columns: minmax(280px, 380px) 1fr; gap: var(--dv-esp-4); align-items: start; }
+.mail-list { list-style: none; margin: 0; padding: 0; max-height: calc(100vh - 260px); overflow-y: auto; }
+.mail-item { display: grid; grid-template-columns: 1fr auto; gap: 2px var(--dv-esp-2); width: 100%; text-align: left; padding: var(--dv-esp-3) var(--dv-esp-4); border-bottom: 1px solid var(--dv-borde); }
+.mail-item:hover { background: var(--dv-superficie-hover); }
+.mail-item.active { background: var(--dv-seleccion); }
+.mail-item > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.mail-subject, .mail-to { grid-column: 1 / -1; }
+.mail-item.unread .mail-from, .mail-item.unread .mail-subject { font-weight: 700; color: var(--dv-texto); }
+.mail-detail { display: flex; flex-direction: column; gap: var(--dv-esp-3); min-height: 400px; }
+.mail-meta { display: grid; grid-template-columns: auto 1fr; gap: 2px var(--dv-esp-3); margin: 0; }
+.mail-meta dt { color: var(--dv-texto-2); } .mail-meta dd { margin: 0; word-break: break-word; }
+.mail-attachments { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--dv-esp-2); }
+.mail-attachments li { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--dv-borde-control); border-radius: var(--dv-radio-m); }
+.mail-frame { width: 100%; height: 480px; border: 1px solid var(--dv-borde); border-radius: var(--dv-radio-m); background: #fff; }
+.mail-text, .mail-headers { margin: 0; padding: var(--dv-esp-3); background: var(--dv-fondo-hundido); border: 1px solid var(--dv-borde); border-radius: var(--dv-radio-m); white-space: pre-wrap; word-break: break-word; max-height: 480px; overflow: auto; }
+.mail-headers dt { color: var(--dv-texto-2); } .mail-headers dd { margin: 0 0 6px; }

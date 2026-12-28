@@ -12,9 +12,9 @@ import cargandoAnim from "./brand/animaciones/devora-cargando.svg";
 import ilSinProyectos from "./brand/ilustraciones/sin-proyectos.svg";
 import ilError from "./brand/ilustraciones/servicio-con-error.svg";
 import ilListo from "./brand/ilustraciones/todo-listo.svg";
-import { api, errText, siteUrl, type Installed, type Package, type Project, type Settings, type Status } from "./api";
+import { api, errText, siteUrl, type Installed, type MailAddress, type MailDetail, type MailList, type Package, type Project, type Settings, type Status } from "./api";
 
-type Page = "dashboard" | "projects" | "versions" | "databases" | "logs" | "settings";
+type Page = "dashboard" | "projects" | "versions" | "databases" | "mails" | "logs" | "settings";
 type Toast = { id: number; text: string; kind: "ok" | "err" };
 
 /** Kit icon (03-iconos-interfaz) from the inlined sprite; takes currentColor. */
@@ -85,9 +85,14 @@ export default function App() {
     return () => clearInterval(t);
   }, []);
 
-  const startAll = () => run("all", async () => { await api.start("mysql"); return api.start("apache"); }, "Servicios iniciados", true);
-  const stopAll = () => run("all", async () => { await api.stop("apache"); await api.stop("mysql"); }, "Servicios detenidos");
-  const running = !!status?.apache || !!status?.mysql;
+  const startAll = () => run("all", async () => {
+    await api.start("mysql");
+    const warning = await api.start("apache");
+    if (status?.mailpit_installed) await api.start("mailpit");
+    return warning;
+  }, "Servicios iniciados", true);
+  const stopAll = () => run("all", async () => { await api.stop("mailpit"); await api.stop("apache"); await api.stop("mysql"); }, "Servicios detenidos");
+  const running = !!status?.apache || !!status?.mysql || !!status?.mailpit;
   const aura: Aura = starting ? "iniciando" : failed && !(status?.apache && status?.mysql) ? "error"
     : status?.apache && status?.mysql ? "activo" : running ? "parcial" : "detenido";
 
@@ -96,6 +101,7 @@ export default function App() {
     { id: "projects", label: "Proyectos", icon: "proyectos" },
     { id: "versions", label: "Versiones", icon: "descargar" },
     { id: "databases", label: "Bases de datos", icon: "base-de-datos" },
+    { id: "mails", label: "Correos", icon: "correo" },
     { id: "logs", label: "Registros", icon: "registros" },
     { id: "settings", label: "Configuración", icon: "ajustes" },
   ];
@@ -142,6 +148,7 @@ export default function App() {
         {page === "projects" && settings && <Projects projects={projects} settings={settings} status={status} run={run} busy={busy} toast={toast} />}
         {page === "versions" && status && <Versions status={status} run={run} toast={toast} />}
         {page === "databases" && status && <Databases status={status} run={run} busy={busy} />}
+        {page === "mails" && settings && status && <Mails status={status} settings={settings} run={run} busy={busy} go={setPage} />}
         {page === "logs" && <Logs />}
         {page === "settings" && settings && <SettingsPage settings={settings} run={run} />}
       </main>
@@ -213,6 +220,10 @@ function Dashboard({ status, settings, projects, busy, run, go, starting, failed
         <ServiceRow name="mysql" label="MySQL" version={status.mysql_version} port={settings.mysql_port} on={status.mysql} state={st("mysql", status.mysql)} busy={busy} run={run}
           extra={status.phpmyadmin && status.apache && (
             <button className="dv-boton dv-boton--fantasma" onClick={() => openUrl(localUrl(settings, "/phpmyadmin"))}>phpMyAdmin</button>)} />
+        {status.mailpit_installed && (
+          <ServiceRow name="mailpit" label="Mailpit" version="SMTP" port={settings.mail_smtp_port} on={status.mailpit} state={st("mailpit", status.mailpit)} busy={busy} run={run}
+            extra={status.mailpit && <button className="dv-boton dv-boton--fantasma" onClick={() => go("mails")}>Ver correos</button>} />
+        )}
         <li className="dv-fila">
           <div className="dv-fila__nombre">PHP <span className="dv-codigo dv-secundario">{status.php ?? "No instalado"}</span></div>
           <div />
@@ -379,10 +390,10 @@ function Versions({ status, run, toast }: { status: Status; run: Run; toast: (t:
         </section>
       ))}
       <section className="card block">
-        <div className="section-head"><div><h2>Herramientas</h2><p className="muted small">phpMyAdmin y Composer</p></div></div>
+        <div className="section-head"><div><h2>Herramientas</h2><p className="muted small">phpMyAdmin, Composer y Mailpit (captura los correos de tus sitios)</p></div></div>
         <div className="downloads">
-          {(available ?? []).filter((p) => p.kind === "phpmyadmin" || p.kind === "composer").map((p) => {
-            const has = p.kind === "phpmyadmin" ? status.phpmyadmin : status.composer;
+          {(available ?? []).filter((p) => p.kind === "phpmyadmin" || p.kind === "composer" || p.kind === "mailpit").map((p) => {
+            const has = p.kind === "phpmyadmin" ? status.phpmyadmin : p.kind === "composer" ? status.composer : status.mailpit_installed;
             return <DownloadChip key={p.url} p={p} prog={progress[p.kind]} done={has} onClick={() => install(p)} />;
           })}
         </div>
@@ -394,7 +405,7 @@ function Versions({ status, run, toast }: { status: Status; run: Run; toast: (t:
 function DownloadChip({ p, prog, onClick, done }: { p: Package; prog?: { received: number; total: number; stage: string }; onClick: () => void; done?: boolean }) {
   const working = prog && prog.stage !== "done";
   const pct = prog && prog.total ? Math.round((prog.received / prog.total) * 100) : null;
-  const label = p.kind === "phpmyadmin" ? "phpMyAdmin" : p.kind === "composer" ? "Composer" : p.version;
+  const label = p.kind === "phpmyadmin" ? "phpMyAdmin" : p.kind === "composer" ? "Composer" : p.kind === "mailpit" ? "Mailpit" : p.version;
   if (done && !working) {
     return (
       <div className="version current">
@@ -442,6 +453,129 @@ function Databases({ status, run, busy }: { status: Status; run: Run; busy: stri
           {dbs.length === 0 && <Empty img={ilListo} title="MySQL está listo" text="Aún no hay bases de datos. Crea la primera arriba." />}
           <div className="db-list">{dbs.map((d) => <div key={d} className="card db"><Icon n="base-de-datos" /><span className="dv-codigo">{d}</span></div>)}</div>
         </>
+      )}
+    </>
+  );
+}
+
+const addr = (a: MailAddress | null | undefined) => (a ? (a.name ? `${a.name} <${a.address}>` : a.address) : "(sin remitente)");
+const who = (a: MailAddress | null | undefined) => (a ? a.name || a.address : "(sin remitente)");
+
+/** Readable date: "hace 5 min", the time for today, otherwise day and month. */
+function mailDate(iso: string): string {
+  const t = new Date(iso);
+  if (isNaN(t.getTime())) return "";
+  const mins = Math.floor((Date.now() - t.getTime()) / 60000);
+  if (mins < 1) return "ahora";
+  if (mins < 60) return `hace ${mins} min`;
+  if (t.toDateString() === new Date().toDateString()) return t.toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
+  return t.toLocaleDateString("es", { day: "numeric", month: "short", year: t.getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
+}
+
+const kb = (n: number) => (n < 1024 ? `${n} B` : `${(n / 1024).toFixed(1)} KB`);
+
+function Mails({ status, settings, run, busy, go }: { status: Status; settings: Settings; run: Run; busy: string | null; go: (p: Page) => void }) {
+  const [list, setList] = useState<MailList | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [sel, setSel] = useState<string | null>(null);
+  const [detail, setDetail] = useState<MailDetail | null>(null);
+  const [tab, setTab] = useState<"html" | "text" | "headers">("html");
+
+  // Poll every 3 s while the page is open and Mailpit runs.
+  useEffect(() => {
+    if (!status.mailpit) { setList(null); return; }
+    const load = () => api.mails().then((l) => { setList(l); setError(null); }).catch((e) => setError(errText(e)));
+    load();
+    const t = setInterval(load, 3000);
+    return () => clearInterval(t);
+  }, [status.mailpit]);
+
+  const open = (id: string) => {
+    setSel(id); setDetail(null); setTab("html");
+    api.mail(id).then((d) => { setDetail(d); if (!d.html) setTab("text"); }).catch((e) => setError(errText(e)));
+  };
+  const clear = async () => {
+    if (!(await ask("¿Vaciar la bandeja? Se borrarán todos los correos capturados.", { title: "Vaciar bandeja", kind: "warning", okLabel: "Vaciar", cancelLabel: "Cancelar" }))) return;
+    await run("mails-clear", async () => { await api.deleteAllMails(); setSel(null); setDetail(null); setList(await api.mails()); }, "Bandeja vacía");
+  };
+
+  const head = (
+    <Header title="Correos" sub="Los correos que envían tus sitios con mail() se quedan aquí; nunca salen de tu equipo.">
+      <button className="dv-boton dv-boton--secundario" disabled={!status.mailpit} onClick={() => openUrl(`http://127.0.0.1:${settings.mail_ui_port}`)}><Icon n="navegador" />Abrir Mailpit</button>
+      <button className="dv-boton dv-boton--secundario" disabled={!list?.messages.length || busy === "mails-clear"} onClick={clear}><Icon n="eliminar" />Vaciar bandeja</button>
+    </Header>
+  );
+  const notice = (
+    <div className="dv-aviso banner">
+      <Icon n="info" size={22} />
+      <div className="dv-aviso__texto">Los plugins que envían por SMTP propio (WP Mail SMTP, Brevo…) no pasan por Devora y siguen enviando correos reales.</div>
+    </div>
+  );
+
+  if (!status.mailpit_installed) {
+    return <>{head}{notice}<Empty img={ilError} title="Mailpit no está instalado" text="Descárgalo en Versiones para capturar los correos de tus sitios."
+      action={<button className="dv-boton" onClick={() => go("versions")}>Ir a Versiones</button>} /></>;
+  }
+  if (!status.mailpit) {
+    return <>{head}{notice}<Empty img={ilError} title="Mailpit está detenido" text="Inícialo para recibir los correos de tus sitios."
+      action={<button className="dv-boton" disabled={busy === "mailpit"} onClick={() => run("mailpit", () => api.start("mailpit"), "Mailpit iniciado", true)}>
+        {busy === "mailpit" ? <Cargando /> : <Icon n="iniciar" />}Iniciar Mailpit</button>} /></>;
+  }
+  return (
+    <>
+      {head}{notice}
+      {error && <p className="dv-ayuda dv-ayuda--error">{error}</p>}
+      {list && list.messages.length === 0 ? (
+        <Empty img={ilListo} title="Bandeja vacía" text={`Cuando un sitio envíe un correo con mail() aparecerá aquí. Servidor SMTP: 127.0.0.1:${settings.mail_smtp_port}.`} />
+      ) : (
+        <div className="mail-layout">
+          <ul className="mail-list card" aria-label="Bandeja de entrada">
+            {(list?.messages ?? []).map((m) => (
+              <li key={m.id}>
+                <button className={`mail-item${m.read ? "" : " unread"}${sel === m.id ? " active" : ""}`} onClick={() => open(m.id)}>
+                  <span className="mail-from">{who(m.from)}</span>
+                  <span className="mail-date muted small">{mailDate(m.created)}</span>
+                  <span className="mail-subject">{m.subject || "(sin asunto)"}</span>
+                  <span className="mail-to muted small">Para: {m.to.map((a) => a.address).join(", ") || "—"}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          <section className="mail-detail card">
+            {!sel && <p className="muted">Elige un correo para verlo.</p>}
+            {sel && !detail && <div className="center"><Cargando size={32} /></div>}
+            {detail && (
+              <>
+                <h2>{detail.subject || "(sin asunto)"}</h2>
+                <dl className="mail-meta small">
+                  <dt>De</dt><dd>{addr(detail.from)}</dd>
+                  <dt>Para</dt><dd>{detail.to.map(addr).join(", ") || "—"}</dd>
+                  {detail.cc.length > 0 && <><dt>Cc</dt><dd>{detail.cc.map(addr).join(", ")}</dd></>}
+                  <dt>Fecha</dt><dd>{new Date(detail.date).toLocaleString("es")}</dd>
+                </dl>
+                {detail.attachments.length > 0 && (
+                  <ul className="mail-attachments small">
+                    {detail.attachments.map((a, i) => <li key={i}><Icon n="descargar" size={16} />{a.name || "(sin nombre)"} <span className="muted">{a.content_type} · {kb(a.size)}</span></li>)}
+                  </ul>
+                )}
+                <div className="tabs">
+                  {([["html", "HTML"], ["text", "Texto"], ["headers", "Encabezados"]] as const).map(([k, l]) => (
+                    <button key={k} className={tab === k ? "tab active" : "tab"} onClick={() => setTab(k)}>{l}</button>
+                  ))}
+                </div>
+                {tab === "html" && (detail.html
+                  ? <iframe className="mail-frame" title="Contenido del correo" sandbox="" srcDoc={detail.html} />
+                  : <p className="muted">Este correo no tiene versión HTML.</p>)}
+                {tab === "text" && <pre className="mail-text dv-codigo">{detail.text || "Este correo no tiene versión de texto."}</pre>}
+                {tab === "headers" && (
+                  <dl className="mail-headers dv-codigo small">
+                    {detail.headers.map((h, i) => <div key={i}><dt>{h.name}</dt><dd>{h.value}</dd></div>)}
+                  </dl>
+                )}
+              </>
+            )}
+          </section>
+        </div>
       )}
     </>
   );
@@ -514,6 +648,10 @@ function SettingsPage({ settings, run }: { settings: Settings; run: Run }) {
         <div className="grid2">
           <label className="dv-campo">Puerto HTTP<input className="dv-entrada dv-codigo" type="number" value={s.http_port} onChange={(e) => setS({ ...s, http_port: Number(e.target.value) })} /></label>
           <label className="dv-campo">Puerto MySQL<input className="dv-entrada dv-codigo" type="number" value={s.mysql_port} onChange={(e) => setS({ ...s, mysql_port: Number(e.target.value) })} /></label>
+        </div>
+        <div className="grid2">
+          <label className="dv-campo">Puerto SMTP de Mailpit<input className="dv-entrada dv-codigo" type="number" value={s.mail_smtp_port} onChange={(e) => setS({ ...s, mail_smtp_port: Number(e.target.value) })} /></label>
+          <label className="dv-campo">Puerto de la interfaz de Mailpit<input className="dv-entrada dv-codigo" type="number" value={s.mail_ui_port} onChange={(e) => setS({ ...s, mail_ui_port: Number(e.target.value) })} /></label>
         </div>
         <label className="check"><input className="dv-interruptor" type="checkbox" role="switch" checked={s.https_enabled} onChange={(e) => setS({ ...s, https_enabled: e.target.checked })} />
           HTTPS para todos los sitios (certificado local de confianza; Windows pide confirmar la primera vez)</label>

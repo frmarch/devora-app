@@ -75,6 +75,35 @@ fn mysql_catalog() -> Vec<Package> {
     }).collect()
 }
 
+/// Mailpit's latest GitHub release: the Windows x64 zip asset.
+pub fn parse_mailpit_release(json: &str) -> Option<Package> {
+    let v: serde_json::Value = serde_json::from_str(json).ok()?;
+    let asset = v.get("assets")?.as_array()?.iter().find(|a| a.get("name").and_then(|n| n.as_str()) == Some("mailpit-windows-amd64.zip"))?;
+    Some(Package {
+        kind: "mailpit".into(),
+        version: v.get("tag_name").and_then(|t| t.as_str()).unwrap_or("latest").into(),
+        folder: String::new(),
+        url: asset.get("browser_download_url")?.as_str()?.into(),
+        size: None,
+    })
+}
+
+/// The GitHub API allows 60 anonymous requests per hour per IP (shared offices hit that), so when it does not
+/// answer, GitHub's stable "latest" redirect to the same asset is used.
+pub async fn mailpit_package() -> Package {
+    let from_api = async {
+        let r = client().ok()?.get("https://api.github.com/repos/axllent/mailpit/releases/latest").send().await.ok()?;
+        parse_mailpit_release(&r.text().await.ok()?)
+    };
+    from_api.await.unwrap_or_else(|| Package {
+        kind: "mailpit".into(),
+        version: "latest".into(),
+        folder: String::new(),
+        url: "https://github.com/axllent/mailpit/releases/latest/download/mailpit-windows-amd64.zip".into(),
+        size: None,
+    })
+}
+
 pub async fn catalog() -> Result<Vec<Package>, String> {
     let c = client()?;
     let mut all = Vec::new();
@@ -90,6 +119,7 @@ pub async fn catalog() -> Result<Vec<Package>, String> {
         url: "https://www.phpmyadmin.net/downloads/phpMyAdmin-latest-all-languages.zip".into(), size: None });
     all.push(Package { kind: "composer".into(), version: "latest".into(), folder: String::new(),
         url: "https://getcomposer.org/download/latest-stable/composer.phar".into(), size: None });
+    all.push(mailpit_package().await);
     Ok(all)
 }
 
@@ -183,6 +213,16 @@ mod tests {
         assert_eq!(p[0].version, "8.4.5");
         assert_eq!(p[1].url, "https://downloads.php.net/~windows/releases/php-8.3.20-Win32-vs16-x64.zip");
         assert_eq!(p[1].folder, "php-8.3.20");
+    }
+
+    #[test]
+    fn mailpit_release_picks_windows_amd64_zip() {
+        let json = r#"{"tag_name":"v1.21.8","assets":[{"name":"mailpit-linux-amd64.tar.gz","browser_download_url":"https://github.com/axllent/mailpit/releases/download/v1.21.8/mailpit-linux-amd64.tar.gz"},{"name":"mailpit-windows-amd64.zip","browser_download_url":"https://github.com/axllent/mailpit/releases/download/v1.21.8/mailpit-windows-amd64.zip"}]}"#;
+        let p = parse_mailpit_release(json).unwrap();
+        assert_eq!((p.kind.as_str(), p.version.as_str(), p.folder.as_str()), ("mailpit", "v1.21.8", ""));
+        assert_eq!(p.url, "https://github.com/axllent/mailpit/releases/download/v1.21.8/mailpit-windows-amd64.zip");
+        assert!(parse_mailpit_release(r#"{"tag_name":"v1","assets":[]}"#).is_none());
+        assert_eq!(destination(&p), config::bin_dir("mailpit"));
     }
 
     #[test]
