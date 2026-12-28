@@ -20,7 +20,14 @@ pub fn state_of(starting: bool, failed: bool, running: usize) -> TrayState {
     else { TrayState::Detenido }
 }
 
-pub fn tooltip(running: usize) -> String { format!("Devora: {running} de 2 servicios activos") }
+pub fn tooltip(running: usize, unread: usize) -> String {
+    let base = format!("Devora: {running} de 2 servicios activos");
+    match unread {
+        0 => base,
+        1 => format!("{base} · 1 correo nuevo"),
+        n => format!("{base} · {n} correos nuevos"),
+    }
+}
 
 /// True when the Windows taskbar uses the light theme (=> "barra-clara" icons).
 fn light_taskbar() -> bool {
@@ -70,10 +77,12 @@ pub fn refresh(app: &AppHandle) {
     let key = (state as usize) * 8 + running;
     let light = light_taskbar();
     let key = key * 2 + light as usize;
+    let unread = st.last_unread.load(Ordering::Relaxed);
+    let key = key * 1000 + unread.min(999);
     // Skip redundant icon updates; the tooltip is cheap but follows the same key.
     if st.tray_key.swap(key + 1, Ordering::Relaxed) == key + 1 { return; }
     let _ = tray.set_icon(Some(icon(state, light)));
-    let _ = tray.set_tooltip(Some(tooltip(running)));
+    let _ = tray.set_tooltip(Some(tooltip(running, unread)));
 }
 
 fn show_main(app: &AppHandle) {
@@ -89,12 +98,27 @@ fn all(app: &AppHandle, start: bool) {
     let app = app.clone();
     std::thread::spawn(move || {
         let st = app.state::<AppState>();
-        for name in ["mysql", "apache"] {
+        let mailpit = crate::services::mailpit_exe().is_file();
+        for name in ["mysql", "apache", "mailpit"].into_iter().filter(|n| *n != "mailpit" || mailpit) {
             let _ = if start { start_inner(&app, &st, name).map(|_| ()) } else { stop_inner(&st, name) };
         }
         refresh(&app);
         let _ = app.emit("services-changed", ());
     });
+}
+
+/// Updates the unread-email count, asking Mailpit only while it is running.
+fn poll_unread(app: &AppHandle) {
+    let st = app.state::<AppState>();
+    let up = match st.services.try_lock() {
+        Ok(mut sv) => sv.mailpit_running(),
+        Err(_) => return, // a service operation is in progress; keep the last known count
+    };
+    let unread = if up {
+        let port = st.settings.lock().unwrap().mail_ui_port;
+        tauri::async_runtime::block_on(crate::mail::unread(port)).unwrap_or(0)
+    } else { 0 };
+    st.last_unread.store(unread as usize, Ordering::Relaxed);
 }
 
 pub fn setup(app: &AppHandle) -> tauri::Result<()> {
@@ -111,7 +135,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let (state, running) = current(app);
     TrayIconBuilder::with_id(ID)
         .icon(icon(state, light_taskbar()))
-        .tooltip(tooltip(running))
+        .tooltip(tooltip(running, 0))
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, e| match e.id().as_ref() {
@@ -138,6 +162,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let handle = app.clone();
     std::thread::spawn(move || loop {
         std::thread::sleep(std::time::Duration::from_secs(3));
+        poll_unread(&handle);
         refresh(&handle);
     });
     Ok(())
@@ -154,6 +179,8 @@ mod tests {
         assert_eq!(state_of(false, false, 2), TrayState::Activo);
         assert_eq!(state_of(true, true, 0), TrayState::Iniciando);
         assert_eq!(state_of(false, true, 0), TrayState::Error);
-        assert_eq!(tooltip(1), "Devora: 1 de 2 servicios activos");
+        assert_eq!(tooltip(1, 0), "Devora: 1 de 2 servicios activos");
+        assert_eq!(tooltip(2, 1), "Devora: 2 de 2 servicios activos · 1 correo nuevo");
+        assert_eq!(tooltip(2, 3), "Devora: 2 de 2 servicios activos · 3 correos nuevos");
     }
 }

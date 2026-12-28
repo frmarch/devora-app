@@ -1,5 +1,6 @@
 pub mod config;
 pub mod downloads;
+pub mod mail;
 pub mod proc;
 pub mod projects;
 pub mod services;
@@ -22,6 +23,8 @@ pub struct AppState {
     starting: AtomicUsize,
     start_failed: AtomicBool,
     last_running: AtomicUsize,
+    /// Unread Mailpit emails, refreshed by the tray thread only while Mailpit runs.
+    last_unread: AtomicUsize,
     tray_key: AtomicUsize,
 }
 
@@ -36,6 +39,8 @@ struct Status {
     mysql_version: Option<String>,
     phpmyadmin: bool,
     composer: bool,
+    mailpit: bool,
+    mailpit_installed: bool,
     base_dir: PathBuf,
 }
 
@@ -71,6 +76,8 @@ fn get_status(state: State<AppState>) -> Status {
         mysql_version: dir_name(services::selected("mysql", &s.mysql_version)),
         phpmyadmin: config::bin_dir("phpmyadmin").join("index.php").is_file(),
         composer: config::bin_dir("composer").join("composer.phar").is_file(),
+        mailpit: sv.mailpit_running(),
+        mailpit_installed: services::mailpit_exe().is_file(),
         base_dir: config::base_dir(),
     }
 }
@@ -129,6 +136,7 @@ fn start_inner(app: &tauri::AppHandle, state: &AppState, name: &str) -> Res<Opti
         match name {
             "apache" => sv.start_apache(&s),
             "mysql" => sv.start_mysql(&s).map(|_| None),
+            "mailpit" => sv.start_mailpit(&s).map(|_| None),
             _ => Err(format!("Servicio desconocido: {name}")),
         }
     };
@@ -144,6 +152,7 @@ fn stop_inner(state: &AppState, name: &str) -> Res<()> {
     match name {
         "apache" => sv.stop_apache(),
         "mysql" => sv.stop_mysql(&s),
+        "mailpit" => sv.stop_mailpit(),
         _ => return Err(format!("Servicio desconocido: {name}")),
     }
     state.start_failed.store(false, std::sync::atomic::Ordering::Relaxed);
@@ -228,6 +237,24 @@ async fn list_databases(state: State<'_, AppState>) -> Res<Vec<String>> {
     let out = sv.mysql_exec(&s, "SHOW DATABASES")?;
     const SYSTEM: [&str; 4] = ["information_schema", "mysql", "performance_schema", "sys"];
     Ok(out.lines().map(str::trim).filter(|l| !l.is_empty() && !SYSTEM.contains(l)).map(String::from).collect())
+}
+
+#[tauri::command]
+async fn list_mails(state: State<'_, AppState>) -> Res<mail::MailList> {
+    let port = state.settings.lock().unwrap().mail_ui_port;
+    mail::list(port).await
+}
+
+#[tauri::command]
+async fn get_mail(state: State<'_, AppState>, id: String) -> Res<mail::MailDetail> {
+    let port = state.settings.lock().unwrap().mail_ui_port;
+    mail::get(port, &id).await
+}
+
+#[tauri::command]
+async fn delete_all_mails(state: State<'_, AppState>) -> Res<()> {
+    let port = state.settings.lock().unwrap().mail_ui_port;
+    mail::delete_all(port).await
 }
 
 /// PATH with the selected PHP, MySQL client and Composer first, for terminals and project creation.
@@ -337,6 +364,7 @@ pub fn run() {
             starting: AtomicUsize::new(0),
             start_failed: AtomicBool::new(false),
             last_running: AtomicUsize::new(0),
+            last_unread: AtomicUsize::new(0),
             tray_key: AtomicUsize::new(0),
         })
         .setup(|app| {
@@ -355,7 +383,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_settings, save_settings, get_status, list_projects, sync_sites, start_service, stop_service,
             installed_versions, available_versions, install_package, set_version, create_database,
-            list_databases, open_terminal, read_log, clear_log, create_project
+            list_databases, open_terminal, read_log, clear_log, create_project, list_mails, get_mail, delete_all_mails
         ])
         .build(tauri::generate_context!())
         .expect("error while building Devora")
@@ -366,6 +394,7 @@ pub fn run() {
                 let mut sv = state.services.lock().unwrap();
                 sv.stop_apache();
                 sv.stop_mysql(&s);
+                sv.stop_mailpit();
             }
         });
 }

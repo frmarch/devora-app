@@ -35,6 +35,9 @@ pub struct Settings {
     pub manage_hosts: bool,
     pub https_enabled: bool,
     pub https_port: u16,
+    /// Mailpit: SMTP port PHP's mail() sends to, and the port of its web UI/REST API.
+    pub mail_smtp_port: u16,
+    pub mail_ui_port: u16,
 }
 
 impl Default for Settings {
@@ -51,6 +54,8 @@ impl Default for Settings {
             manage_hosts: true,
             https_enabled: true,
             https_port: 443,
+            mail_smtp_port: 1025,
+            mail_ui_port: 8025,
         }
     }
 }
@@ -96,5 +101,6 @@ mod tests {
         assert_eq!((s.tld.as_str(), s.http_port), ("dev", 8080));
         assert!(s.https_enabled);
         assert_eq!(s.https_port, 443);
+        assert_eq!((s.mail_smtp_port, s.mail_ui_port), (1025, 8025));
     }
 }

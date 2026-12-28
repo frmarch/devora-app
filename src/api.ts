@@ -5,11 +5,20 @@ export interface Project { name: string; host: string; url: string; path: string
 export interface Settings {
   www_dir: string; tld: string; http_port: number; mysql_port: number;
   php_version: string | null; apache_version: string | null; mysql_version: string | null; auto_sync: boolean; manage_hosts: boolean;
-  https_enabled: boolean; https_port: number;
+  https_enabled: boolean; https_port: number; mail_smtp_port: number; mail_ui_port: number;
 }
 export interface Status {
   apache: boolean; mysql: boolean; php: string | null; apache_version: string | null; mysql_version: string | null;
-  phpmyadmin: boolean; composer: boolean; base_dir: string;
+  phpmyadmin: boolean; composer: boolean; mailpit: boolean; mailpit_installed: boolean; base_dir: string;
+}
+export interface MailAddress { name: string; address: string }
+export interface MailSummary {
+  id: string; read: boolean; from: MailAddress | null; to: MailAddress[]; subject: string; created: string; snippet: string; attachments: number;
+}
+export interface MailList { total: number; unread: number; messages: MailSummary[] }
+export interface MailDetail {
+  id: string; from: MailAddress | null; to: MailAddress[]; cc: MailAddress[]; subject: string; date: string; html: string; text: string;
+  attachments: { name: string; content_type: string; size: number }[]; headers: { name: string; value: string }[];
 }
 export interface Package { kind: string; version: string; folder: string; url: string; size: string | null }
 export type Installed = Record<"php" | "apache" | "mysql", string[]>;
@@ -32,6 +41,9 @@ export const api = {
   terminal: (path?: string) => invoke<void>("open_terminal", { path: path ?? null }),
   log: (name: string) => invoke<string>("read_log", { name }),
   clearLog: (name: string) => invoke<void>("clear_log", { name }),
+  mails: () => invoke<MailList>("list_mails"),
+  mail: (id: string) => invoke<MailDetail>("get_mail", { id }),
+  deleteAllMails: () => invoke<void>("delete_all_mails"),
   createProject: (name: string, template: string) => invoke<void>("create_project", { name, template }),
 };
 
