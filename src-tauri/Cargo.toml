@@ -1,6 +1,6 @@
 [package]
 name = "devora"
-version = "0.2.0"
+version = "0.3.0"
 description = "Devora - local PHP development environment"
 authors = ["Devora contributors"]
 license = "MIT"
