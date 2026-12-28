@@ -33,6 +33,8 @@ pub struct Settings {
     pub mysql_version: Option<String>,
     pub auto_sync: bool,
     pub manage_hosts: bool,
+    pub https_enabled: bool,
+    pub https_port: u16,
 }
 
 impl Default for Settings {
@@ -47,6 +49,8 @@ impl Default for Settings {
             mysql_version: None,
             auto_sync: true,
             manage_hosts: true,
+            https_enabled: true,
+            https_port: 443,
         }
     }
 }
@@ -80,4 +84,17 @@ pub fn installed(kind: &str) -> Vec<String> {
         .unwrap_or_default();
     v.sort_by(|a, b| b.cmp(a));
     v
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn old_config_without_https_fields_keeps_loading() {
+        let s: Settings = serde_json::from_str(r#"{"tld":"dev","http_port":8080}"#).unwrap();
+        assert_eq!((s.tld.as_str(), s.http_port), ("dev", 8080));
+        assert!(s.https_enabled);
+        assert_eq!(s.https_port, 443);
+    }
 }

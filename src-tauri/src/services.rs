@@ -25,6 +25,11 @@ pub fn render_httpd_conf(s: &Settings, apache: &Path, php: Option<&Path>, pma: O
     for m in APACHE_MODULES {
         c += &format!("LoadModule {m}_module modules/mod_{m}.so\n");
     }
+    if s.https_enabled {
+        c += &format!("Listen 127.0.0.1:{}\n", s.https_port);
+        c += "LoadModule ssl_module modules/mod_ssl.so\nLoadModule socache_shmcb_module modules/mod_socache_shmcb.so\n";
+        c += &format!("SSLSessionCache \"shmcb:{}/ssl_scache(512000)\"\n", fwd(&config::logs_dir()));
+    }
     c += "ServerAdmin admin@localhost\nTypesConfig conf/mime.types\nAddDefaultCharset UTF-8\nEnableSendfile off\n";
     c += &format!("ErrorLog \"{}/apache_error.log\"\nLogLevel warn\n", fwd(&config::logs_dir()));
     c += "LogFormat \"%h %l %u %t \\\"%r\\\" %>s %b \\\"%{Referer}i\\\" \\\"%{User-Agent}i\\\"\" combined\n";
@@ -33,8 +38,9 @@ pub fn render_httpd_conf(s: &Settings, apache: &Path, php: Option<&Path>, pma: O
     c += "<Files \".ht*\">\n    Require all denied\n</Files>\n";
     c += "DirectoryIndex index.php index.html index.htm\n";
     if let Some(php) = php {
+        // With mod_ssl loaded, Apache's own OpenSSL DLLs are already in the process; loading PHP's copies too would clash.
         for dll in ["libcrypto-3-x64.dll", "libssl-3-x64.dll", "libcrypto-1_1-x64.dll", "libssl-1_1-x64.dll"] {
-            if php.join(dll).is_file() {
+            if !s.https_enabled && php.join(dll).is_file() {
                 c += &format!("LoadFile \"{}/{dll}\"\n", fwd(php));
             }
         }
@@ -54,6 +60,13 @@ pub fn render_httpd_conf(s: &Settings, apache: &Path, php: Option<&Path>, pma: O
         "<VirtualHost _default_:{port}>\n    DocumentRoot \"{www}\"\n    <Directory \"{www}\">\n        Options Indexes FollowSymLinks\n        AllowOverride All\n        Require all granted\n    </Directory>\n</VirtualHost>\n",
         port = s.http_port
     );
+    if s.https_enabled {
+        let f = crate::ssl::site_files();
+        c += &format!(
+            "<VirtualHost _default_:{port}>\n    ServerName localhost\n    SSLEngine on\n    SSLCertificateFile \"{cert}\"\n    SSLCertificateKeyFile \"{key}\"\n    DocumentRoot \"{www}\"\n    <Directory \"{www}\">\n        Options Indexes FollowSymLinks\n        AllowOverride All\n        Require all granted\n    </Directory>\n</VirtualHost>\n",
+            port = s.https_port, cert = fwd(&f.cert), key = fwd(&f.key)
+        );
+    }
     c += &format!("IncludeOptional \"{}/apache/sites-enabled/*.conf\"\n", fwd(&config::etc_dir()));
     c
 }
@@ -214,8 +227,9 @@ impl Services {
     pub fn apache_running(&mut self) -> bool { alive(&mut self.apache) }
     pub fn mysql_running(&mut self) -> bool { alive(&mut self.mysql) }
 
-    pub fn start_apache(&mut self, s: &Settings) -> Result<(), String> {
-        if self.apache_running() { return Ok(()); }
+    /// Starts Apache. `Ok(Some(msg))` means it is running but HTTPS could not be fully set up (HTTP still works).
+    pub fn start_apache(&mut self, s: &Settings) -> Result<Option<String>, String> {
+        if self.apache_running() { return Ok(None); }
         let apache = selected("apache", &s.apache_version).ok_or("Apache no está instalado. Descárgalo en la sección Versiones.")?;
         let php = selected("php", &s.php_version);
         if let Some(php) = &php { ensure_php_ini(php, ensure_ca_bundle().as_deref())?; }
@@ -224,6 +238,20 @@ impl Services {
             let cfg = pma.join("config.inc.php");
             std::fs::write(&cfg, render_pma_config(s.mysql_port)).map_err(|e| e.to_string())?;
         }
+        // Certificate problems never block HTTP: fall back to an HTTP-only configuration and report why.
+        let mut s = s.clone();
+        let mut warning = None;
+        if s.https_enabled {
+            let hosts: Vec<String> = crate::projects::scan(&s.www_dir, &s.tld, s.http_port).into_iter().map(|p| p.host).collect();
+            match crate::ssl::prepare(&apache, &hosts) {
+                Ok(w) => warning = w,
+                Err(e) => { warning = Some(format!("HTTPS desactivado: {e}")); s.https_enabled = false; }
+            }
+        }
+        let s = &s;
+        crate::sites::write_vhosts(&config::etc_dir().join("apache").join("sites-enabled"),
+            &crate::projects::scan(&s.www_dir, &s.tld, s.http_port), s.http_port, crate::ssl::vhost_ssl(s).as_ref())
+            .map_err(|e| e.to_string())?;
         let conf = config::etc_dir().join("apache").join("httpd.conf");
         std::fs::write(&conf, render_httpd_conf(s, &apache, php.as_deref(), pma.as_deref())).map_err(|e| e.to_string())?;
         let httpd = apache.join("bin").join("httpd.exe");
@@ -233,6 +261,9 @@ impl Services {
         }
         if !port_free(s.http_port) {
             return Err(format!("El puerto {} está ocupado por otro programa (¿Laragon, IIS o Skype?). Ciérralo o cambia el puerto en Configuración.", s.http_port));
+        }
+        if s.https_enabled && std::net::TcpListener::bind(("127.0.0.1", s.https_port)).is_err() {
+            return Err(format!("El puerto HTTPS {} está ocupado por otro programa en 127.0.0.1. Ciérralo, cambia el puerto HTTPS o desactiva HTTPS en Configuración.", s.https_port));
         }
         let mut path = std::env::var_os("PATH").unwrap_or_default();
         if let Some(php) = &php {
@@ -245,7 +276,7 @@ impl Services {
         if !self.apache_running() {
             return Err(format!("Apache se detuvo al iniciar:\n{}", tail(&config::logs_dir().join("apache_error.log"), 10)));
         }
-        Ok(())
+        Ok(warning)
     }
 
     pub fn stop_apache(&mut self) {
@@ -332,6 +363,24 @@ mod tests {
         assert!(c.contains("Alias /phpmyadmin \"C:/a/pma\""));
         assert!(c.contains("LoadModule rewrite_module"));
         assert!(c.contains("sites-enabled/*.conf"));
+    }
+
+    #[test]
+    fn httpd_conf_https_only_when_enabled() {
+        let on = Settings { https_enabled: true, https_port: 443, ..Settings::default() };
+        let c = render_httpd_conf(&on, Path::new(r"C:\a\apache"), None, None);
+        assert!(c.contains("LoadModule ssl_module modules/mod_ssl.so"));
+        assert!(c.contains("LoadModule socache_shmcb_module modules/mod_socache_shmcb.so"));
+        assert!(c.contains("Listen 127.0.0.1:443"));
+        assert!(c.contains("SSLSessionCache \"shmcb:"));
+        assert!(c.contains("<VirtualHost _default_:443>"));
+        assert!(c.contains("SSLCertificateFile"));
+        let off = Settings { https_enabled: false, ..Settings::default() };
+        let c = render_httpd_conf(&off, Path::new(r"C:\a\apache"), None, None);
+        for needle in ["ssl_module", "shmcb", "127.0.0.1:443", "SSLSessionCache", "SSLEngine"] {
+            assert!(!c.contains(needle), "{needle} must not appear when HTTPS is disabled");
+        }
+        assert!(c.contains("Listen 80\n"));
     }
 
     #[test]

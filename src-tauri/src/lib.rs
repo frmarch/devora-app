@@ -4,6 +4,7 @@ pub mod proc;
 pub mod projects;
 pub mod services;
 pub mod sites;
+pub mod ssl;
 mod tray;
 
 use config::Settings;
@@ -85,8 +86,17 @@ fn sync_inner(state: &AppState) -> Res<bool> {
     let s = state.settings.lock().unwrap().clone();
     let list = projects::scan(&s.www_dir, &s.tld, s.http_port);
     let dir = config::etc_dir().join("apache").join("sites-enabled");
-    let changed = sites::write_vhosts(&dir, &list, s.http_port).map_err(|e| e.to_string())?;
-    let hosts = sites::host_entries(&list.iter().map(|p| p.host.clone()).collect::<Vec<_>>());
+    let names: Vec<String> = list.iter().map(|p| p.host.clone()).collect();
+    // HTTPS blocks only when the certificate is ready; start_apache reports why it is not.
+    let mut s_ssl = s.clone();
+    if s.https_enabled {
+        match services::selected("apache", &s.apache_version) {
+            Some(apache) => s_ssl.https_enabled = ssl::prepare(&apache, &names).is_ok(),
+            None => s_ssl.https_enabled = false,
+        }
+    }
+    let changed = sites::write_vhosts(&dir, &list, s.http_port, ssl::vhost_ssl(&s_ssl).as_ref()).map_err(|e| e.to_string())?;
+    let hosts = sites::host_entries(&names);
     let mut last = state.last_hosts.lock().unwrap();
     if s.manage_hosts && *last != hosts {
         sites::apply_hosts(&hosts)?;
@@ -104,7 +114,8 @@ fn sync_inner(state: &AppState) -> Res<bool> {
 #[tauri::command]
 async fn sync_sites(state: State<'_, AppState>) -> Res<bool> { sync_inner(&state) }
 
-fn start_inner(app: &tauri::AppHandle, state: &AppState, name: &str) -> Res<()> {
+/// Starts a service; `Some(msg)` is a non-fatal warning (Apache running without HTTPS).
+fn start_inner(app: &tauri::AppHandle, state: &AppState, name: &str) -> Res<Option<String>> {
     use std::sync::atomic::Ordering::Relaxed;
     let s = state.settings.lock().unwrap().clone();
     if name == "apache" {
@@ -117,7 +128,7 @@ fn start_inner(app: &tauri::AppHandle, state: &AppState, name: &str) -> Res<()> 
         let mut sv = state.services.lock().unwrap();
         match name {
             "apache" => sv.start_apache(&s),
-            "mysql" => sv.start_mysql(&s),
+            "mysql" => sv.start_mysql(&s).map(|_| None),
             _ => Err(format!("Servicio desconocido: {name}")),
         }
     };
@@ -140,7 +151,7 @@ fn stop_inner(state: &AppState, name: &str) -> Res<()> {
 }
 
 #[tauri::command]
-async fn start_service(app: tauri::AppHandle, state: State<'_, AppState>, name: String) -> Res<()> {
+async fn start_service(app: tauri::AppHandle, state: State<'_, AppState>, name: String) -> Res<Option<String>> {
     start_inner(&app, &state, &name)
 }
 

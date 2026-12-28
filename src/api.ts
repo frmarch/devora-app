@@ -5,6 +5,7 @@ export interface Project { name: string; host: string; url: string; path: string
 export interface Settings {
   www_dir: string; tld: string; http_port: number; mysql_port: number;
   php_version: string | null; apache_version: string | null; mysql_version: string | null; auto_sync: boolean; manage_hosts: boolean;
+  https_enabled: boolean; https_port: number;
 }
 export interface Status {
   apache: boolean; mysql: boolean; php: string | null; apache_version: string | null; mysql_version: string | null;
@@ -19,7 +20,8 @@ export const api = {
   status: () => invoke<Status>("get_status"),
   projects: () => invoke<Project[]>("list_projects"),
   sync: () => invoke<boolean>("sync_sites"),
-  start: (name: string) => invoke<void>("start_service", { name }),
+  /** Resolves to a warning (e.g. HTTPS not available) when the service started anyway. */
+  start: (name: string) => invoke<string | null>("start_service", { name }),
   stop: (name: string) => invoke<void>("stop_service", { name }),
   installed: () => invoke<Installed>("installed_versions"),
   available: () => invoke<Package[]>("available_versions"),
@@ -34,3 +36,7 @@ export const api = {
 };
 
 export const errText = (e: unknown) => (typeof e === "string" ? e : e instanceof Error ? e.message : JSON.stringify(e));
+
+/** Address of a project: https when HTTPS is on (the port is omitted when it is the default 443). */
+export const siteUrl = (p: Project, s: Settings | null) =>
+  s?.https_enabled ? `https://${p.host}${s.https_port === 443 ? "" : `:${s.https_port}`}` : p.url;

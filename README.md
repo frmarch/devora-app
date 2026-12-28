@@ -35,6 +35,7 @@ Internal data lives in `%LOCALAPPDATA%\Devora` (override with the `DEVORA_HOME` 
 ├─ bin\php\php-8.4.x\  bin\apache\apache-2.4.x\  bin\mysql\mysql-8.4.x\  bin\phpmyadmin\  bin\composer\
 ├─ etc\apache\httpd.conf               generated on every Apache start
 ├─ etc\apache\sites-enabled\auto.<host>.conf   one vhost per project
+├─ etc\ssl\                          local CA (ca\) and site certificate
 ├─ etc\mysql\my.ini
 ├─ data\mysql-8.4\                     MySQL data
 ├─ logs\  tmp\  config.json
@@ -43,6 +44,19 @@ Internal data lives in `%LOCALAPPDATA%\Devora` (override with the `DEVORA_HOME` 
 Hosts entries are written to `C:\Windows\System32\drivers\etc\hosts` as
 `127.0.0.1  <host>  # devora`. Lines without that marker (including Laragon's) are never touched.
 Writing the hosts file needs administrator rights, so Windows shows a UAC prompt when the list of sites changes.
+
+## HTTPS
+
+Every site works over `https://<site>.<tld>` and `https://www.<site>.<tld>` (on by default; switch and port in *Configuración*).
+On the first Apache start Devora:
+
+1. creates a local certificate authority, **Devora Local CA** (10 years), with the `openssl.exe` bundled in Apache, in `etc\ssl\ca\`;
+2. trusts it in your **current user** certificate store (`certutil -user -addstore Root`; no administrator rights, Windows shows one confirmation dialog). Chrome and Edge then accept it; Firefox uses its own store and may still warn;
+3. issues one site certificate (`etc\ssl\site.crt`, 800 days) listing every site, its `www.` alias and `localhost`, and regenerates it when the list of sites changes.
+
+Apache serves HTTPS on `127.0.0.1:443` only (HTTP stays on port 80). Because of that, `.dev` and `.app` domains work too.
+If the certificate cannot be created, Apache still starts with HTTP only and Devora shows the reason. If the HTTPS port is busy,
+Apache does not start and the message says so. To remove the trust, delete *Devora Local CA* from `certmgr.msc` → Trusted Root Certification Authorities.
 
 ## Requirements
 

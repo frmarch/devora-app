@@ -90,7 +90,7 @@ fn all(app: &AppHandle, start: bool) {
     std::thread::spawn(move || {
         let st = app.state::<AppState>();
         for name in ["mysql", "apache"] {
-            let _ = if start { start_inner(&app, &st, name) } else { stop_inner(&st, name) };
+            let _ = if start { start_inner(&app, &st, name).map(|_| ()) } else { stop_inner(&st, name) };
         }
         refresh(&app);
         let _ = app.emit("services-changed", ());

@@ -12,7 +12,7 @@ import cargandoAnim from "./brand/animaciones/devora-cargando.svg";
 import ilSinProyectos from "./brand/ilustraciones/sin-proyectos.svg";
 import ilError from "./brand/ilustraciones/servicio-con-error.svg";
 import ilListo from "./brand/ilustraciones/todo-listo.svg";
-import { api, errText, type Installed, type Package, type Project, type Settings, type Status } from "./api";
+import { api, errText, siteUrl, type Installed, type Package, type Project, type Settings, type Status } from "./api";
 
 type Page = "dashboard" | "projects" | "versions" | "databases" | "logs" | "settings";
 type Toast = { id: number; text: string; kind: "ok" | "err" };
@@ -37,6 +37,10 @@ const AURA_TEXT: Record<Aura, [string, string]> = {
 };
 
 const KIND_LABEL: Record<string, string> = { bedrock: "Bedrock", laravel: "Laravel", wordpress: "WordPress", php: "PHP" };
+
+/** Address of the default local site (localhost, phpMyAdmin): https when HTTPS is on. */
+const localUrl = (s: Settings, path: string) =>
+  s.https_enabled ? `https://localhost${s.https_port === 443 ? "" : `:${s.https_port}`}${path}` : `http://localhost:${s.http_port}${path}`;
 
 export default function App() {
   const [page, setPage] = useState<Page>("dashboard");
@@ -64,7 +68,7 @@ export default function App() {
   const run = useCallback(async (key: string, fn: () => Promise<unknown>, ok?: string, start = false) => {
     setBusy(key);
     if (start) { setStarting(true); setFailed(false); }
-    try { await fn(); if (ok) toast(ok); } catch (e) { toast(errText(e), "err"); if (start) setFailed(true); }
+    try { const r = await fn(); if (ok) toast(ok); if (start && typeof r === "string") toast(r, "err"); } catch (e) { toast(errText(e), "err"); if (start) setFailed(true); }
     finally { setBusy(null); setStarting(false); refresh(); }
   }, [refresh, toast]);
 
@@ -81,7 +85,7 @@ export default function App() {
     return () => clearInterval(t);
   }, []);
 
-  const startAll = () => run("all", async () => { await api.start("mysql"); await api.start("apache"); }, "Servicios iniciados", true);
+  const startAll = () => run("all", async () => { await api.start("mysql"); return api.start("apache"); }, "Servicios iniciados", true);
   const stopAll = () => run("all", async () => { await api.stop("apache"); await api.stop("mysql"); }, "Servicios detenidos");
   const running = !!status?.apache || !!status?.mysql;
   const aura: Aura = starting ? "iniciando" : failed && !(status?.apache && status?.mysql) ? "error"
@@ -205,10 +209,10 @@ function Dashboard({ status, settings, projects, busy, run, go, starting, failed
       <h2 className="sec-title">Servicios</h2>
       <ul className="dv-lista">
         <ServiceRow name="apache" label="Apache" version={status.apache_version} port={settings.http_port} on={status.apache} state={st("apache", status.apache)} busy={busy} run={run}
-          extra={status.apache && <button className="dv-boton dv-boton--secundario dv-boton--icono" aria-label="Abrir sitio local" onClick={() => openUrl(`http://localhost:${settings.http_port}`)}><Icon n="navegador" /></button>} />
+          extra={status.apache && <button className="dv-boton dv-boton--secundario dv-boton--icono" aria-label="Abrir sitio local" onClick={() => openUrl(localUrl(settings, ""))}><Icon n="navegador" /></button>} />
         <ServiceRow name="mysql" label="MySQL" version={status.mysql_version} port={settings.mysql_port} on={status.mysql} state={st("mysql", status.mysql)} busy={busy} run={run}
           extra={status.phpmyadmin && status.apache && (
-            <button className="dv-boton dv-boton--fantasma" onClick={() => openUrl(`http://localhost:${settings.http_port}/phpmyadmin`)}>phpMyAdmin</button>)} />
+            <button className="dv-boton dv-boton--fantasma" onClick={() => openUrl(localUrl(settings, "/phpmyadmin"))}>phpMyAdmin</button>)} />
         <li className="dv-fila">
           <div className="dv-fila__nombre">PHP <span className="dv-codigo dv-secundario">{status.php ?? "No instalado"}</span></div>
           <div />
@@ -218,7 +222,7 @@ function Dashboard({ status, settings, projects, busy, run, go, starting, failed
       </ul>
       <div className="section-head"><h2>Proyectos recientes</h2><button className="dv-boton dv-boton--fantasma" onClick={() => go("projects")}>Ver todos</button></div>
       <div className="project-grid">
-        {projects.slice(0, 6).map((p) => <ProjectCard key={p.path} p={p} status={status} run={run} busy={busy} />)}
+        {projects.slice(0, 6).map((p) => <ProjectCard key={p.path} p={p} settings={settings} status={status} run={run} busy={busy} />)}
       </div>
       {projects.length === 0 && (
         <Empty img={ilSinProyectos} title="Aún no tienes proyectos"
@@ -237,7 +241,7 @@ function Empty({ img, title, text, action }: { img: string; title: string; text:
   );
 }
 
-function ProjectCard({ p, status, run, busy }: { p: Project; status: Status | null; run: Run; busy: string | null }) {
+function ProjectCard({ p, settings, status, run, busy }: { p: Project; settings: Settings; status: Status | null; run: Run; busy: string | null }) {
   const docrootRel = p.docroot.length > p.path.length ? p.docroot.slice(p.path.length).replace(/\\/g, "/") : "/";
   return (
     <div className="card project">
@@ -245,13 +249,13 @@ function ProjectCard({ p, status, run, busy }: { p: Project; status: Status | nu
         <div className={`avatar k-${p.kind}`}>{p.name.slice(0, 1).toUpperCase()}</div>
         <div className="grow">
           <h3>{p.name}</h3>
-          <button className="link url" onClick={() => openUrl(p.url)}>{p.host}<Icon n="abrir" size={14} /></button>
+          <button className="link url" onClick={() => openUrl(siteUrl(p, settings))}>{p.host}<Icon n="abrir" size={14} /></button>
         </div>
         <span className={`tag k-${p.kind}`}>{KIND_LABEL[p.kind]}</span>
       </div>
       <p className="muted small">Sirve desde <code>{docrootRel}</code></p>
       <div className="row">
-        <button className="dv-boton dv-boton--secundario sm" disabled={!status?.apache} onClick={() => openUrl(p.url)}><Icon n="navegador" />Abrir</button>
+        <button className="dv-boton dv-boton--secundario sm" disabled={!status?.apache} onClick={() => openUrl(siteUrl(p, settings))}><Icon n="navegador" />Abrir</button>
         <button className="dv-boton dv-boton--secundario sm" title="Abrir en el explorador" onClick={() => openPath(p.path)}><Icon n="abrir" />Carpeta</button>
         <button className="dv-boton dv-boton--secundario dv-boton--icono sm" aria-label="Abrir terminal" title="Abrir terminal" onClick={() => api.terminal(p.path)}><Icon n="terminal" /></button>
         <button className="dv-boton dv-boton--secundario sm" disabled={!status?.mysql || busy === `db-${p.name}`}
@@ -280,18 +284,18 @@ function Projects({ projects, settings, status, run, busy, toast }: {
       </Header>
       <div className="search"><Icon n="buscar" /><input className="dv-entrada" placeholder="Buscar proyecto…" aria-label="Buscar proyecto" value={q} onChange={(e) => setQ(e.target.value)} /></div>
       <div className="project-grid">
-        {list.map((p) => <ProjectCard key={p.path} p={p} status={status} run={run} busy={busy} />)}
+        {list.map((p) => <ProjectCard key={p.path} p={p} settings={settings} status={status} run={run} busy={busy} />)}
       </div>
       {list.length === 0 && (projects.length === 0
         ? <Empty img={ilSinProyectos} title="Aún no tienes proyectos" text={`Crea el primero y Devora le asigna su dirección .${settings.tld}.`}
             action={<button className="dv-boton" onClick={() => setShowNew(true)}>Crear proyecto</button>} />
         : <Empty img={ilSinProyectos} title="Sin resultados" text="No hay proyectos que coincidan. Prueba con otro nombre." />)}
-      {showNew && <NewProject status={status} onClose={() => setShowNew(false)} run={run} toast={toast} tld={settings.tld} />}
+      {showNew && <NewProject status={status} onClose={() => setShowNew(false)} run={run} toast={toast} tld={settings.tld} https={settings.https_enabled} />}
     </>
   );
 }
 
-function NewProject({ onClose, run, status, tld }: { onClose: () => void; run: Run; status: Status | null; toast: (t: string, k?: "ok" | "err") => void; tld: string }) {
+function NewProject({ onClose, run, status, tld, https }: { onClose: () => void; run: Run; status: Status | null; toast: (t: string, k?: "ok" | "err") => void; tld: string; https: boolean }) {
   const [name, setName] = useState("");
   const [tpl, setTpl] = useState("blank");
   const needsComposer = tpl === "bedrock" || tpl === "laravel";
@@ -307,7 +311,7 @@ function NewProject({ onClose, run, status, tld }: { onClose: () => void; run: R
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         <h2>Nuevo proyecto</h2>
         <label className="dv-campo">Nombre<input className="dv-entrada" autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="mi-proyecto" /></label>
-        {slug && <p className="muted small">Se publicará en <b>http://{slug}.{tld}</b></p>}
+        {slug && <p className="muted small">Se publicará en <b>{https ? "https" : "http"}://{slug}.{tld}</b></p>}
         <div className="tpl-grid">
           {templates.map((t) => (
             <button key={t.id} className={tpl === t.id ? "tpl active" : "tpl"} onClick={() => setTpl(t.id)}>
@@ -420,7 +424,7 @@ function Databases({ status, run, busy }: { status: Status; run: Run; busy: stri
   return (
     <>
       <Header title="Bases de datos" sub="Usuario root sin contraseña en 127.0.0.1 (solo desarrollo local).">
-        {status.phpmyadmin && <button className="dv-boton" disabled={!status.apache} onClick={() => api.settings().then((s) => openUrl(`http://localhost:${s.http_port}/phpmyadmin`))}>Abrir phpMyAdmin</button>}
+        {status.phpmyadmin && <button className="dv-boton" disabled={!status.apache} onClick={() => api.settings().then((s) => openUrl(localUrl(s, "/phpmyadmin")))}>Abrir phpMyAdmin</button>}
       </Header>
       {!status.mysql ? (
         <Empty img={ilError} title="MySQL está detenido" text="Inicia MySQL para ver y crear tus bases de datos."
@@ -503,12 +507,17 @@ function SettingsPage({ settings, run }: { settings: Settings; run: Run }) {
         </label>
         <label>Dominio local
           <div className="row tld"><span>carpeta.</span><input className="dv-entrada" value={s.tld} onChange={(e) => setS({ ...s, tld: e.target.value })} /></div>
-          <small className="muted">Ej: <b>test</b> → mi-proyecto.test. Evita <b>.dev</b> y <b>.app</b>: los navegadores fuerzan HTTPS en ellos.</small>
+          <small className="muted">{s.https_enabled
+            ? <>Ej: <b>test</b> → mi-proyecto.test. Con HTTPS activado también funcionan <b>.dev</b> y <b>.app</b>.</>
+            : <>Ej: <b>test</b> → mi-proyecto.test. Evita <b>.dev</b> y <b>.app</b>: los navegadores fuerzan HTTPS en ellos.</>}</small>
         </label>
         <div className="grid2">
           <label className="dv-campo">Puerto HTTP<input className="dv-entrada dv-codigo" type="number" value={s.http_port} onChange={(e) => setS({ ...s, http_port: Number(e.target.value) })} /></label>
           <label className="dv-campo">Puerto MySQL<input className="dv-entrada dv-codigo" type="number" value={s.mysql_port} onChange={(e) => setS({ ...s, mysql_port: Number(e.target.value) })} /></label>
         </div>
+        <label className="check"><input className="dv-interruptor" type="checkbox" role="switch" checked={s.https_enabled} onChange={(e) => setS({ ...s, https_enabled: e.target.checked })} />
+          HTTPS para todos los sitios (certificado local de confianza; Windows pide confirmar la primera vez)</label>
+        {s.https_enabled && <label className="dv-campo">Puerto HTTPS<input className="dv-entrada dv-codigo" type="number" value={s.https_port} onChange={(e) => setS({ ...s, https_port: Number(e.target.value) })} /></label>}
         <label className="check"><input className="dv-interruptor" type="checkbox" role="switch" checked={s.auto_sync} onChange={(e) => setS({ ...s, auto_sync: e.target.checked })} />
           Crear los sitios automáticamente cuando aparece una carpeta nueva</label>
         <label className="check"><input className="dv-interruptor" type="checkbox" role="switch" checked={s.manage_hosts} onChange={(e) => setS({ ...s, manage_hosts: e.target.checked })} />
