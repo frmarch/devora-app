@@ -42,6 +42,9 @@ pub fn render_httpd_conf(s: &Settings, apache: &Path, php: Option<&Path>, pma: O
         // PHP runs as FastCGI (php-cgi.exe) so every site can use its own version. PHPRC is deliberately not set:
         // php-cgi reads the php.ini that sits next to its own php-cgi.exe.
         c += &format!("LoadModule fcgid_module \"{}\"\n", fwd(so));
+        // php-cgi children don't inherit TEMP/TMP from Apache; without them PHP falls back to C:\\Windows (not writable).
+        let tmp = fwd(&config::tmp_dir());
+        c += &format!("FcgidInitialEnv TEMP \"{tmp}\"\nFcgidInitialEnv TMP \"{tmp}\"\n");
         c += "FcgidInitialEnv PHP_FCGI_MAX_REQUESTS 0\nFcgidIOTimeout 300\nFcgidBusyTimeout 300\nFcgidConnectTimeout 30\n";
         c += "FcgidMaxRequestLen 268435456\nFcgidMaxRequestsPerProcess 1000\n";
         c += "FcgidMaxProcesses 32\nFcgidMaxProcessesPerClass 8\nFcgidMinProcessesPerClass 0\n";
@@ -119,10 +122,35 @@ pub fn ensure_php_ini(php: &Path, ca_bundle: Option<&Path>, mail_smtp_port: Opti
         None => cur.clone(),
     };
     if let Some(port) = mail_smtp_port { next = set_mail_ini(&next, port); }
+    let tmp = config::tmp_dir();
+    let _ = std::fs::create_dir_all(tmp.join("sessions"));
+    next = set_temp_dirs(&next, &tmp);
     if next != cur {
         std::fs::write(&ini, next).map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+/// Gives PHP writable folders for sessions, uploads and temp files. Under FastCGI the defaults resolve to
+/// C:\\Windows, which fails with "session_start(): ... Permission denied" (phpMyAdmin can't start).
+pub fn set_temp_dirs(ini: &str, tmp: &Path) -> String {
+    let t = fwd(tmp);
+    let eol = if ini.contains("\r\n") { "\r\n" } else { "\n" };
+    ini.lines()
+        .map(|l| {
+            let k = l.trim_start().trim_start_matches(';').trim_start();
+            if k.starts_with("session.save_path") && !k.starts_with("session.save_path_") {
+                format!("session.save_path = \"{t}/sessions\"")
+            } else if k.starts_with("upload_tmp_dir") {
+                format!("upload_tmp_dir = \"{t}\"")
+            } else if k.starts_with("sys_temp_dir") {
+                format!("sys_temp_dir = \"{t}\"")
+            } else {
+                l.to_string()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(eol)
 }
 
 /// Points PHP's curl and openssl at a CA bundle; Windows PHP ships none, so every outgoing HTTPS call fails
@@ -461,6 +489,21 @@ mod tests {
             assert!(!c.contains(needle), "{needle} must not appear when HTTPS is disabled");
         }
         assert!(c.contains("Listen 80\n"));
+    }
+
+    #[test]
+    fn temp_dirs_set_for_sessions_and_uploads() {
+        let ini = ";session.save_path = \"/tmp\"\r\n;upload_tmp_dir =\r\n;sys_temp_dir = \"/tmp\"\r\nmemory_limit = 512M";
+        let out = set_temp_dirs(ini, Path::new(r"C:\D\tmp"));
+        assert_eq!(out, "session.save_path = \"C:/D/tmp/sessions\"\r\nupload_tmp_dir = \"C:/D/tmp\"\r\nsys_temp_dir = \"C:/D/tmp\"\r\nmemory_limit = 512M");
+        assert_eq!(set_temp_dirs(&out, Path::new(r"C:\D\tmp")), out);
+    }
+
+    #[test]
+    fn fcgid_children_get_temp_env() {
+        let c = render_httpd_conf(&Settings::default(), Path::new(r"C:\a\apache"), None, None, Some(Path::new(r"C:\a\mod_fcgid.so")));
+        assert!(c.contains("FcgidInitialEnv TEMP "));
+        assert!(c.contains("FcgidInitialEnv TMP "));
     }
 
     #[test]
