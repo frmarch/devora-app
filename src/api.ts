@@ -12,6 +12,8 @@ export interface Status {
   phpmyadmin: boolean; composer: boolean; base_dir: string;
 }
 export interface Package { kind: string; version: string; folder: string; url: string; size: string | null }
+export interface ImportRequest { file: string; db: string; empty: boolean; project: string | null; from: string | null; to: string | null }
+export interface ImportOutcome { db: string; replacements: number | null; replace_error: string | null }
 export type Installed = Record<"php" | "apache" | "mysql", string[]>;
 
 export const api = {
@@ -29,6 +31,8 @@ export const api = {
   setVersion: (kind: string, folder: string) => invoke<void>("set_version", { kind, folder }),
   createDatabase: (name: string) => invoke<string>("create_database", { name }),
   databases: () => invoke<string[]>("list_databases"),
+  importDatabase: (req: ImportRequest) => invoke<ImportOutcome>("import_database", { req }),
+  exportDatabase: (db: string, dest: string) => invoke<void>("export_database", { db, dest }),
   terminal: (path?: string) => invoke<void>("open_terminal", { path: path ?? null }),
   log: (name: string) => invoke<string>("read_log", { name }),
   clearLog: (name: string) => invoke<void>("clear_log", { name }),

@@ -116,3 +116,12 @@ label.check { flex-direction: row; align-items: center; gap: var(--dv-esp-3); fo
 .seg-op:hover { background: var(--dv-superficie-hover); }
 .seg-op[aria-pressed="true"] { background: var(--dv-accion); color: var(--dv-sobre-accion); font-weight: 600; }
 .seg-op:focus-visible { outline: 2px solid var(--dv-foco); outline-offset: 2px; }
+
+/* Database import */
+.drop-zone { display: flex; justify-content: space-between; align-items: center; gap: var(--dv-esp-4); padding: var(--dv-esp-4); margin-bottom: var(--dv-esp-4); border: 2px dashed var(--dv-borde-control); border-radius: var(--dv-radio-l); color: var(--dv-texto-2); }
+.drop-zone.over { border-color: var(--dv-accion); background: var(--dv-fondo-hundido); }
+.progress { height: 6px; border-radius: 99px; background: var(--dv-fondo-hundido); overflow: hidden; }
+.progress i { display: block; height: 100%; background: var(--dv-accion); transition: width .2s; }
+.modal .row .grow { flex: 1; }
+.db { justify-content: space-between; }
+.db .db-name { display: flex; gap: var(--dv-esp-3); align-items: center; min-width: 0; }

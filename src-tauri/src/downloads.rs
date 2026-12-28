@@ -145,10 +145,13 @@ pub async fn install_with(p: Package, progress: impl Fn(u64, u64, &str)) -> Resu
     drop(file);
     progress(received, total, "extract");
 
-    if p.kind == "composer" {
+    if p.kind == "composer" || p.kind == "wp-cli" {
+        // Single-file phar installs: keep the file name from the URL (composer.phar, wp-cli.phar).
         std::fs::create_dir_all(&dest).map_err(|e| e.to_string())?;
-        std::fs::rename(&archive, dest.join("composer.phar")).map_err(|e| e.to_string())?;
-        std::fs::write(dest.join("composer.bat"), "@php \"%~dp0composer.phar\" %*\r\n").map_err(|e| e.to_string())?;
+        std::fs::rename(&archive, dest.join(file_name)).map_err(|e| e.to_string())?;
+        if p.kind == "composer" {
+            std::fs::write(dest.join("composer.bat"), "@php \"%~dp0composer.phar\" %*\r\n").map_err(|e| e.to_string())?;
+        }
     } else {
         let staging = tmp.join(format!("extract-{key}"));
         let _ = std::fs::remove_dir_all(&staging);

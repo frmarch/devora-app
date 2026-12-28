@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { open as openDialog, ask, message } from "@tauri-apps/plugin-dialog";
 import { parseLogLine } from "./logs";
+import { ImportZone, exportDb, useDbProgress } from "./ImportDb";
 import { openUrl, openPath } from "@tauri-apps/plugin-opener";
 import sprite from "./brand/sprite.svg?raw";
 import logoOscuro from "./brand/logo/devora-horizontal-oscuro.svg";
@@ -141,7 +142,7 @@ export default function App() {
         {page === "dashboard" && !(status && settings) && <div className="center"><Cargando size={40} /></div>}
         {page === "projects" && settings && <Projects projects={projects} settings={settings} status={status} run={run} busy={busy} toast={toast} />}
         {page === "versions" && status && <Versions status={status} run={run} toast={toast} />}
-        {page === "databases" && status && <Databases status={status} run={run} busy={busy} />}
+        {page === "databases" && status && settings && <Databases status={status} settings={settings} projects={projects} run={run} busy={busy} toast={toast} />}
         {page === "logs" && <Logs />}
         {page === "settings" && settings && <SettingsPage settings={settings} run={run} />}
       </main>
@@ -416,8 +417,10 @@ function DownloadChip({ p, prog, onClick, done }: { p: Package; prog?: { receive
   );
 }
 
-function Databases({ status, run, busy }: { status: Status; run: Run; busy: string | null }) {
+function Databases({ status, settings, projects, run, busy, toast }: { status: Status; settings: Settings; projects: Project[]; run: Run; busy: string | null; toast: (t: string, k?: "ok" | "err") => void }) {
   const [dbs, setDbs] = useState<string[]>([]);
+  const [exporting, setExporting] = useState<string | null>(null);
+  const prog = useDbProgress();
   const [name, setName] = useState("");
   const load = useCallback(() => { if (status.mysql) api.databases().then(setDbs).catch(() => setDbs([])); }, [status.mysql]);
   useEffect(load, [load]);
@@ -439,8 +442,16 @@ function Databases({ status, run, busy }: { status: Status; run: Run; busy: stri
               <Icon n="agregar" />Crear
             </button>
           </div>
+          <ImportZone dbs={dbs} projects={projects} settings={settings} toast={toast} onDone={load} />
           {dbs.length === 0 && <Empty img={ilListo} title="MySQL está listo" text="Aún no hay bases de datos. Crea la primera arriba." />}
-          <div className="db-list">{dbs.map((d) => <div key={d} className="card db"><Icon n="base-de-datos" /><span className="dv-codigo">{d}</span></div>)}</div>
+          <div className="db-list">{dbs.map((d) => (
+            <div key={d} className="card db">
+              <span className="db-name"><Icon n="base-de-datos" /><span className="dv-codigo">{d}</span></span>
+              <button className="dv-boton dv-boton--secundario sm" disabled={exporting !== null} onClick={() => exportDb(d, toast, setExporting)}>
+                {exporting === d ? <><Cargando size={16} />{prog["export" + d] ? `${(prog["export" + d].read / 1e6).toFixed(1)} MB` : "Exportando…"}</> : "Exportar"}
+              </button>
+            </div>
+          ))}</div>
         </>
       )}
     </>

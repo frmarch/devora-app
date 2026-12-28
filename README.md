@@ -23,6 +23,7 @@ Built with [Tauri 2](https://tauri.app) (Rust core) and React.
   | Other with `public/index.php` | `public/index.php` | `/public` |
   | WordPress / plain PHP | everything else | project root |
 - **New project wizard**: blank, WordPress, Bedrock, Laravel (database created automatically when MySQL is running).
+- **Import/export databases** (Databases page): drop or pick a `.sql`, `.sql.gz` or `.zip` (one `.sql` inside); pick or create the target database (utf8mb4), optionally empty it first, and optionally replace the site URL with [WP-CLI](https://wp-cli.org) (`search-replace` of the `https`/`http` × `www`/non-`www` variants; WP-CLI is downloaded to `bin\wp-cli` on first use; needs a WordPress or Bedrock project named like the database). `DEFINER=` clauses and `CREATE DATABASE`/`USE` lines are stripped. *Exportar* writes a `.sql.gz` made with `mysqldump`.
 - Databases page, per-project "create database", terminal with `php`/`mysql`/`composer` on `PATH`, live logs.
 
 ## How it works
