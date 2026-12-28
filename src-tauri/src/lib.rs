@@ -417,6 +417,16 @@ fn clear_log(name: String) -> Res<()> {
     truncate_log(&config::logs_dir().join(log_file(&name)?))
 }
 
+/// Opens a folder in Windows Explorer. Done from Rust: the opener plugin's JS open-path is not permitted for the window.
+#[tauri::command]
+fn open_folder(app: tauri::AppHandle, path: PathBuf) -> Res<()> {
+    use tauri_plugin_opener::OpenerExt;
+    if !path.is_dir() {
+        return Err(format!("La carpeta no existe: {}", path.display()));
+    }
+    app.opener().open_path(path.to_string_lossy(), None::<&str>).map_err(|e| format!("No se pudo abrir la carpeta: {e}"))
+}
+
 #[tauri::command]
 fn read_log(name: String) -> Res<String> {
     let file = log_file(&name)?;
@@ -503,7 +513,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_settings, save_settings, get_status, list_projects, sync_sites, start_service, stop_service,
             installed_versions, available_versions, install_package, set_version, create_database,
-            list_databases, open_terminal, read_log, clear_log, create_project, list_mails, get_mail, delete_all_mails,
+            list_databases, open_terminal, read_log, clear_log, open_folder, create_project, list_mails, get_mail, delete_all_mails,
             import_database, export_database, set_project_php, convert_htaccess
         ])
         .build(tauri::generate_context!())

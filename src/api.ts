@@ -47,6 +47,7 @@ export const api = {
   importDatabase: (req: ImportRequest) => invoke<ImportOutcome>("import_database", { req }),
   exportDatabase: (db: string, dest: string) => invoke<void>("export_database", { db, dest }),
   terminal: (path?: string) => invoke<void>("open_terminal", { path: path ?? null }),
+  openFolder: (path: string) => invoke<void>("open_folder", { path }),
   log: (name: string) => invoke<string>("read_log", { name }),
   clearLog: (name: string) => invoke<void>("clear_log", { name }),
   mails: () => invoke<MailList>("list_mails"),

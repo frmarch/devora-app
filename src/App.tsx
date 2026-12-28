@@ -3,7 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { open as openDialog, ask, message } from "@tauri-apps/plugin-dialog";
 import { parseLogLine } from "./logs";
 import { ImportZone, exportDb, useDbProgress } from "./ImportDb";
-import { openUrl, openPath } from "@tauri-apps/plugin-opener";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import sprite from "./brand/sprite.svg?raw";
 import logoOscuro from "./brand/logo/devora-horizontal-oscuro.svg";
 import logoClaro from "./brand/logo/devora-horizontal-claro.svg";
@@ -44,6 +44,11 @@ const KIND_LABEL: Record<string, string> = { bedrock: "Bedrock", laravel: "Larav
 /** Address of the default local site (localhost, phpMyAdmin): https when HTTPS is on. */
 const localUrl = (s: Settings, path: string) =>
   s.https_enabled ? `https://localhost${s.https_port === 443 ? "" : `:${s.https_port}`}${path}` : `http://localhost:${s.http_port}${path}`;
+
+/** Opens a folder in Explorer; failures surface as a native error dialog instead of failing silently. */
+function openFolder(path: string) {
+  api.openFolder(path).catch((e) => message(errText(e), { title: "Abrir carpeta", kind: "error" }));
+}
 
 export default function App() {
   const [page, setPage] = useState<Page>("dashboard");
@@ -236,7 +241,7 @@ function Dashboard({ status, settings, projects, phpVersions, busy, run, go, sta
     <>
       <Header title="Inicio" sub={`Tus proyectos en ${settings.www_dir} se publican como carpeta.${settings.tld}`}>
         <button className="dv-boton dv-boton--secundario" onClick={() => api.terminal()}><Icon n="terminal" />Terminal</button>
-        <button className="dv-boton dv-boton--secundario" onClick={() => openPath(settings.www_dir)}><Icon n="abrir" />Carpeta sites</button>
+        <button className="dv-boton dv-boton--secundario" onClick={() => openFolder(settings.www_dir)}><Icon n="abrir" />Carpeta sites</button>
       </Header>
       {missing && (
         <div className="dv-aviso banner">
@@ -322,7 +327,7 @@ function ProjectCard({ p, settings, status, run, busy, phpVersions }: { p: Proje
       )}
       <div className="row">
         <button className="dv-boton dv-boton--secundario sm" disabled={!status?.apache} onClick={() => openUrl(siteUrl(p, settings))}><Icon n="navegador" />Abrir</button>
-        <button className="dv-boton dv-boton--secundario sm" title="Abrir en el explorador" onClick={() => openPath(p.path)}><Icon n="abrir" />Carpeta</button>
+        <button className="dv-boton dv-boton--secundario sm" title="Abrir en el explorador" onClick={() => openFolder(p.path)}><Icon n="abrir" />Carpeta</button>
         <button className="dv-boton dv-boton--secundario dv-boton--icono sm" aria-label="Abrir terminal" title="Abrir terminal" onClick={() => api.terminal(p.path)}><Icon n="terminal" /></button>
         <button className="dv-boton dv-boton--secundario sm" disabled={!status?.mysql || busy === `db-${p.name}`}
           onClick={() => run(`db-${p.name}`, async () => api.createDatabase(p.name), `Base de datos creada para ${p.name}`)}>
@@ -342,7 +347,7 @@ function Projects({ projects, phpVersions, settings, status, run, busy, toast }:
   return (
     <>
       <Header title="Proyectos">
-        <button className="dv-boton dv-boton--secundario" onClick={() => openPath(settings.www_dir)}><Icon n="abrir" />Abrir carpeta</button>
+        <button className="dv-boton dv-boton--secundario" onClick={() => openFolder(settings.www_dir)}><Icon n="abrir" />Abrir carpeta</button>
         <button className="dv-boton dv-boton--secundario" disabled={busy === "sync"} onClick={() => run("sync", api.sync, "Sitios sincronizados")}>
           {busy === "sync" ? <Cargando /> : <Icon n="actualizar" />}Recargar
         </button>
@@ -723,7 +728,7 @@ function SettingsPage({ settings, run, updater }: { settings: Settings; run: Run
         <label>Carpeta de proyectos
           <div className="row"><input className="dv-entrada" value={s.www_dir} onChange={(e) => setS({ ...s, www_dir: e.target.value })} />
             <button className="dv-boton dv-boton--secundario" onClick={pick}>Elegir…</button>
-            <button className="dv-boton dv-boton--secundario dv-boton--icono" type="button" aria-label="Abrir en el explorador" title="Abrir en el explorador" onClick={() => openPath(s.www_dir)}><Icon n="abrir" /></button></div>
+            <button className="dv-boton dv-boton--secundario dv-boton--icono" type="button" aria-label="Abrir en el explorador" title="Abrir en el explorador" onClick={() => openFolder(s.www_dir)}><Icon n="abrir" /></button></div>
         </label>
         <label>Dominio local
           <div className="row tld"><span>carpeta.</span><input className="dv-entrada" value={s.tld} onChange={(e) => setS({ ...s, tld: e.target.value })} /></div>
