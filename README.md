@@ -28,6 +28,7 @@ Built with [Tauri 2](https://tauri.app) (Rust core) and React.
   points `SMTP`, `smtp_port` and `sendmail_from` in PHP's `php.ini` at it, and shows the inbox in the **Correos** page
   (HTML / text / headers, attachments, *Vaciar bandeja*). The tray tooltip shows the unread count.
   Plugins that send through their own SMTP (WP Mail SMTP, Brevo…) bypass it and keep sending real emails.
+- **Import/export databases** (Databases page): drop or pick a `.sql`, `.sql.gz` or `.zip` (one `.sql` inside); pick or create the target database (utf8mb4), optionally empty it first, and optionally replace the site URL with [WP-CLI](https://wp-cli.org) (`search-replace` of the `https`/`http` × `www`/non-`www` variants; WP-CLI is downloaded to `bin\wp-cli` on first use; needs a WordPress or Bedrock project named like the database). `DEFINER=` clauses and `CREATE DATABASE`/`USE` lines are stripped. *Exportar* writes a `.sql.gz` made with `mysqldump`.
 - Databases page, per-project "create database", terminal with `php`/`mysql`/`composer` on `PATH`, live logs.
 
 ## How it works

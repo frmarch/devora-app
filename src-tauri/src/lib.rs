@@ -1,4 +1,5 @@
 pub mod config;
+pub mod dbio;
 pub mod downloads;
 pub mod mail;
 pub mod proc;
@@ -13,7 +14,7 @@ use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::sync::Mutex;
-use tauri::{Manager, State};
+use tauri::{Emitter, Manager, State};
 
 pub struct AppState {
     settings: Mutex<Settings>,
@@ -257,6 +258,75 @@ async fn delete_all_mails(state: State<'_, AppState>) -> Res<()> {
     mail::delete_all(port).await
 }
 
+#[derive(serde::Deserialize)]
+struct ImportRequest {
+    file: PathBuf,
+    db: String,
+    /// Drop the database first (the UI asks for confirmation).
+    empty: bool,
+    /// Project whose WordPress database gets the URL replacement (needs `from` and `to`).
+    project: Option<String>,
+    from: Option<String>,
+    to: Option<String>,
+}
+
+#[derive(Serialize)]
+struct ImportOutcome {
+    db: String,
+    replacements: Option<u64>,
+    /// The import worked but the URL replacement did not.
+    replace_error: Option<String>,
+}
+
+#[derive(Clone, Serialize)]
+struct DbProgress { op: &'static str, db: String, read: u64, total: u64 }
+
+fn require_mysql(state: &AppState) -> Res<()> {
+    if state.services.lock().unwrap().mysql_running() { Ok(()) } else { Err("MySQL está detenido. Inícialo primero.".into()) }
+}
+
+/// Imports a .sql/.sql.gz/.zip dump into `db` (created if missing), optionally replacing the site URL with WP-CLI.
+#[tauri::command]
+async fn import_database(app: tauri::AppHandle, state: State<'_, AppState>, req: ImportRequest) -> Res<ImportOutcome> {
+    require_mysql(&state)?;
+    let s = state.settings.lock().unwrap().clone();
+    let db = db_name(&req.db)?;
+    dbio::prepare_db(&state.services.lock().unwrap(), &s, &db, req.empty)?;
+    let (a, s2, d, file) = (app.clone(), s.clone(), db.clone(), req.file.clone());
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut last = 0u64;
+        dbio::import_sql(&s2, &d, &file, |read, total| {
+            if read != last { last = read; let _ = a.emit("db-progress", DbProgress { op: "import", db: d.clone(), read, total }); }
+        })
+    }).await.map_err(|e| e.to_string())??;
+
+    let mut out = ImportOutcome { db: db.clone(), replacements: None, replace_error: None };
+    if let (Some(name), Some(from), Some(to)) = (req.project, req.from, req.to) {
+        let result: Res<u64> = async {
+            let project = projects::scan(&s.www_dir, &s.tld, s.http_port).into_iter().find(|p| p.name == name)
+                .ok_or(format!("No existe el proyecto {name}"))?;
+            let phar = dbio::ensure_wp_cli().await?;
+            tauri::async_runtime::spawn_blocking(move || dbio::replace_urls(&s, &project, &db, &from, &to, &phar))
+                .await.map_err(|e| e.to_string())?
+        }.await;
+        match result { Ok(n) => out.replacements = Some(n), Err(e) => out.replace_error = Some(e) }
+    }
+    Ok(out)
+}
+
+/// Exports `db` to a gzip-compressed SQL file at `dest`.
+#[tauri::command]
+async fn export_database(app: tauri::AppHandle, state: State<'_, AppState>, db: String, dest: PathBuf) -> Res<()> {
+    require_mysql(&state)?;
+    if db.is_empty() || db.starts_with('-') { return Err("Nombre de base de datos inválido".into()); }
+    let s = state.settings.lock().unwrap().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        dbio::export_sql(&s, &db, &dest, |read| {
+            let _ = app.emit("db-progress", DbProgress { op: "export", db: db.clone(), read, total: 0 });
+        })
+    }).await.map_err(|e| e.to_string())?
+}
+
 /// PATH with the selected PHP, MySQL client and Composer first, for terminals and project creation.
 fn tool_path(s: &Settings) -> std::ffi::OsString {
     let mut dirs: Vec<PathBuf> = Vec::new();
@@ -383,7 +453,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_settings, save_settings, get_status, list_projects, sync_sites, start_service, stop_service,
             installed_versions, available_versions, install_package, set_version, create_database,
-            list_databases, open_terminal, read_log, clear_log, create_project, list_mails, get_mail, delete_all_mails
+            list_databases, open_terminal, read_log, clear_log, create_project, list_mails, get_mail, delete_all_mails,
+            import_database, export_database
         ])
         .build(tauri::generate_context!())
         .expect("error while building Devora")
