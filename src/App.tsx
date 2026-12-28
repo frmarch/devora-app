@@ -482,7 +482,7 @@ function Databases({ status, settings, projects, run, busy, toast }: { status: S
           {dbs.length === 0 && <Empty img={ilListo} title="MySQL está listo" text="Aún no hay bases de datos. Crea la primera arriba." />}
           <div className="db-list">{dbs.map((d) => (
             <div key={d} className="card db">
-              <span className="db-name"><Icon n="base-de-datos" /><span className="dv-codigo">{d}</span></span>
+              <span className="db-name"><Icon n="base-de-datos" /><span className="dv-codigo" title={d}>{d}</span></span>
               <button className="dv-boton dv-boton--secundario sm" disabled={exporting !== null} onClick={() => exportDb(d, toast, setExporting)}>
                 {exporting === d ? <><Cargando size={16} />{prog["export" + d] ? `${(prog["export" + d].read / 1e6).toFixed(1)} MB` : "Exportando…"}</> : "Exportar"}
               </button>

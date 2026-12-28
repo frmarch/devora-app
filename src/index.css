@@ -67,7 +67,7 @@ code { font-family: var(--dv-fuente-codigo); background: var(--dv-fondo-hundido)
 
 .create-db { max-width: 460px; margin-bottom: var(--dv-esp-4); }
 .create-db .dv-entrada { flex: 1; }
-.db-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--dv-esp-3); }
+.db-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: var(--dv-esp-3); }
 .db { display: flex; gap: var(--dv-esp-3); align-items: center; padding: var(--dv-esp-3) var(--dv-esp-4); }
 
 .log-line { display: flex; gap: var(--dv-esp-3); }
@@ -140,4 +140,7 @@ label.check { flex-direction: row; align-items: center; gap: var(--dv-esp-3); fo
 .progress i { display: block; height: 100%; background: var(--dv-accion); transition: width .2s; }
 .modal .row .grow { flex: 1; }
 .db { justify-content: space-between; }
-.db .db-name { display: flex; gap: var(--dv-esp-3); align-items: center; min-width: 0; }
+.db { min-width: 0; }
+.db .db-name { display: flex; gap: var(--dv-esp-3); align-items: center; min-width: 0; flex: 1; }
+.db .db-name > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.db > button { flex-shrink: 0; }
